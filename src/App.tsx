@@ -8,7 +8,12 @@ import Gifts from './pages/Gifts'
 import Placeholder from './pages/Placeholder'
 import SlotDetail from './pages/SlotDetail'
 import History from './pages/History'
+import NewSeason from './pages/NewSeason'
+import SeasonSettings from './pages/SeasonSettings'
 import Setup from './pages/Setup'
+import SetupLists from './pages/SetupLists'
+import SetupPeople from './pages/SetupPeople'
+import SetupRecurring from './pages/SetupRecurring'
 
 function NotConfigured() {
   return (
@@ -40,6 +45,11 @@ function Routed() {
           <Route path="shopping" element={<Placeholder title="Shopping" phase={6} />} />
           <Route path="setup" element={<Setup />} />
           <Route path="history" element={<History />} />
+          <Route path="season" element={<SeasonSettings />} />
+          <Route path="new-season" element={<NewSeason />} />
+          <Route path="setup/people" element={<SetupPeople />} />
+          <Route path="setup/recurring" element={<SetupRecurring />} />
+          <Route path="setup/lists" element={<SetupLists />} />
         </Route>
       </Routes>
     </HashRouter>

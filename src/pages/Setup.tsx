@@ -3,80 +3,73 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import HidingSpotsEditor from '../components/HidingSpotsEditor'
 import Page from '../components/Page'
-import { startSeason } from '../lib/newSeason'
 import { useSeason } from '../lib/season'
 import { supabase } from '../lib/supabase'
 
-const TABLES = ['people', 'stores', 'gift_groups', 'slot_templates', 'seasons', 'slots', 'items'] as const
+const TABLES = ['people', 'stores', 'gift_groups', 'slot_templates', 'seasons', 'slots', 'items', 'hiding_spots', 'saved_views'] as const
+
+function NavRow({ to, icon, title, desc }: { to: string; icon: string; title: string; desc: string }) {
+  return (
+    <Link to={to} className="flex items-center justify-between gap-3 px-5 py-4 hover:bg-stone-50">
+      <span><span className="font-semibold">{icon} {title}</span><span className="block text-sm text-stone-500">{desc}</span></span>
+      <span className="text-stone-400">›</span>
+    </Link>
+  )
+}
 
 export default function Setup() {
   const { session } = useAuth()
-  const { active, seasons, reload } = useSeason()
-  const [starting, setStarting] = useState(false)
-  const [startErr, setStartErr] = useState<string | null>(null)
+  const { active, seasons } = useSeason()
   const nextYear = Math.max(new Date().getFullYear(), ...seasons.map((s) => s.year + 1))
+  // Offer a new season when there's none, or the current one is from an earlier year.
+  const canStart = !active || active.year < new Date().getFullYear()
 
-  async function start() {
-    if (!confirm(`Start Christmas ${nextYear}? This creates all the recurring slots and carries over last year's unchosen ideas.`)) return
-    setStarting(true); setStartErr(null)
-    try { await startSeason(nextYear, seasons); await reload() }
-    catch (e) { setStartErr((e as Error).message) }
-    finally { setStarting(false) }
-  }
+  return (
+    <Page title="Setup"
+      actions={<button onClick={() => supabase.auth.signOut()} className="text-sm text-stone-500 underline">Sign out</button>}>
+      <div className="mb-4 divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200 bg-white">
+        {active && <NavRow to="/season" icon="🎄" title={`Christmas ${active.year} settings`} desc="Key dates, budget, cousin draws, one-offs, deadlines" />}
+        {canStart && <NavRow to="/new-season" icon="✨" title={`Start Christmas ${nextYear}`} desc="Creates this year's slots and carries over leftover ideas" />}
+      </div>
+      <div className="mb-4 divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200 bg-white">
+        <NavRow to="/setup/people" icon="👥" title="People & cousins" desc="Add, rename, retire; Hill and Thatcher cousin lists" />
+        <NavRow to="/setup/recurring" icon="🔁" title="Recurring slots" desc="What every new Christmas starts with" />
+        <NavRow to="/setup/lists" icon="🏬" title="Stores & gift groups" desc="Store list, categories and groups" />
+        <NavRow to="/history" icon="📜" title="Past years" desc="What everyone got in previous Christmases" />
+      </div>
+      <HidingSpotsEditor />
+      <ConnectionCheck email={session?.user.email} />
+    </Page>
+  )
+}
+
+function ConnectionCheck({ email }: { email?: string }) {
+  const [open, setOpen] = useState(false)
   const [counts, setCounts] = useState<Record<string, number | string>>({})
-
   useEffect(() => {
+    if (!open) return
     TABLES.forEach(async (t) => {
       // A normal (non-HEAD) request so any error comes back with its message.
       const { count, error } = await supabase.from(t).select('*', { count: 'exact' }).limit(1)
       setCounts((c) => ({ ...c, [t]: error ? `error: ${error.message || error.code || 'unknown'}` : count ?? 0 }))
     })
-  }, [])
+  }, [open])
 
   return (
-    <Page title="Setup"
-      actions={<button onClick={() => supabase.auth.signOut()} className="text-sm text-stone-500 underline">Sign out</button>}>
-      <section className="mb-4 rounded-xl border border-stone-200 bg-white p-5">
-        <h2 className="font-semibold">🎄 Season</h2>
-        {active
-          ? <p className="mt-1 text-sm text-stone-600">Christmas {active.year} is the current season.</p>
-          : (
-            <>
-              <p className="mt-1 text-sm text-stone-600">No season is active.</p>
-              <button disabled={starting} onClick={start}
-                className="mt-3 rounded-lg bg-pine-800 px-4 py-2.5 font-medium text-white disabled:opacity-60">
-                {starting ? 'Creating slots…' : `Start Christmas ${nextYear}`}
-              </button>
-              <p className="mt-2 text-xs text-stone-500">Cousin draws, one-offs and deadlines get added in the full season wizard (coming in phase 5).</p>
-            </>
-          )}
-        {startErr && <p className="mt-2 text-sm text-berry-600">{startErr}</p>}
-      </section>
-      <HidingSpotsEditor />
-      <Link to="/history" className="mb-4 flex items-center justify-between rounded-xl border border-stone-200 bg-white p-5 hover:bg-stone-50">
-        <span><span className="font-semibold">📜 Past years</span><span className="block text-sm text-stone-500">What everyone got in previous Christmases</span></span>
-        <span className="text-stone-400">›</span>
-      </Link>
-      <section className="rounded-xl border border-stone-200 bg-white p-5">
-        <h2 className="font-semibold">Connection check</h2>
-        <p className="mt-1 text-sm text-stone-500">Signed in as {session?.user.email}</p>
-        <ul className="mt-4 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
+    <section className="rounded-xl border border-stone-200 bg-white p-5 text-sm">
+      <p className="text-stone-500">Signed in as {email}</p>
+      <p className="text-xs text-stone-400">App version: {new Date(__BUILD_TIME__).toLocaleString()}</p>
+      <button className="mt-2 text-xs text-stone-500 underline" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'} connection check</button>
+      {open && (
+        <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
           {TABLES.map((t) => (
             <li key={t} className="rounded-lg bg-stone-50 px-3 py-2">
               <span className="text-stone-500">{t}</span>{' '}
-              <span className={`font-medium ${String(counts[t]).startsWith('error') ? 'text-berry-600' : ''}`}>
-                {counts[t] ?? '…'}
-              </span>
+              <span className={`font-medium ${String(counts[t]).startsWith('error') ? 'text-berry-600' : ''}`}>{counts[t] ?? '…'}</span>
             </li>
           ))}
         </ul>
-        <p className="mt-3 text-xs text-stone-400">
-          Every table showing a number (even 0) means the database and security rules are working.
-        </p>
-        <p className="mt-1 text-xs text-stone-400">
-          App version: {new Date(__BUILD_TIME__).toLocaleString()}
-        </p>
-      </section>
-    </Page>
+      )}
+    </section>
   )
 }

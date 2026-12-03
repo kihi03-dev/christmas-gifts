@@ -63,3 +63,19 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
   useEffect(reload, [reload])
   return { ...state, reload }
 }
+
+export interface Template {
+  id: string; group_id: string; recipient_id: string | null; slot_name: string; sort: number; active: boolean
+  giver_ids: string[]
+}
+
+export async function loadTemplates(): Promise<Template[]> {
+  type Row = Omit<Template, 'giver_ids'> & { slot_template_givers: { person_id: string }[] }
+  const rows = check<Row[]>(await supabase.from('slot_templates')
+    .select('id,group_id,recipient_id,slot_name,sort,active,slot_template_givers(person_id)').order('sort'))
+  return rows.map(({ slot_template_givers, ...t }) => ({ ...t, giver_ids: slot_template_givers.map((g) => g.person_id) }))
+}
+
+/** Cousin side for a draw group: "Hill Exchange" → "Hill" (matches the "Hill Cousin" role). */
+export const drawSide = (groupName: string): 'Hill' | 'Thatcher' | null =>
+  groupName.startsWith('Hill') ? 'Hill' : groupName.startsWith('Thatcher') ? 'Thatcher' : null

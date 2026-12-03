@@ -1,13 +1,14 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import ChipBar from '../components/ChipBar'
 import FilterSheet from '../components/FilterSheet'
 import GiftTable from '../components/GiftTable'
 import Page from '../components/Page'
 import SlotCard from '../components/SlotCard'
 import SwipePager from '../components/SwipePager'
 import {
-  applyFilters, buildRows, filterCount, GROUP_BY, groupRows, NO_FILTERS, QUICK,
-  type Filters, type Group, type GroupBy, type Quick,
+  applyFilters, buildRows, filterCount, GROUP_BY, groupRows, NO_FILTERS,
+  type Filters, type Group, type GroupBy,
 } from '../lib/gifts'
 import { useMinWidth, useStored } from '../lib/hooks'
 import { useSeason } from '../lib/season'
@@ -41,12 +42,6 @@ export default function Gifts() {
     )
   }
 
-  const stockings = [...ref.groups.values()].find((g) => g.name === 'Stockings')
-  const stockingsOn = !!stockings && groupBy === 'person' && filters.group.length === 1 && filters.group[0] === stockings.id
-  const wiseMen = [...ref.groups.values()].find((g) => g.name === 'Wise Men')
-  const wiseOn = !!wiseMen && groupBy === 'slot' && filters.group.length === 1 && filters.group[0] === wiseMen.id
-  const toggleQuick = (q: Quick) =>
-    setFilters({ ...filters, quick: filters.quick.includes(q) ? filters.quick.filter((x) => x !== q) : [...filters.quick, q] })
   const shown = new Set(groups.flatMap((g) => g.rows.map((r) => r.slot.id))).size
   const nFilters = filterCount(filters)
   const resetKey = `${groupBy}|${JSON.stringify(filters)}`
@@ -90,23 +85,7 @@ export default function Gifts() {
           </div>
         </div>
 
-        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
-          {wiseMen && (
-            <button className={chip(wiseOn)} onClick={() => {
-              if (wiseOn) { setGroupBy('person'); setFilters({ ...filters, group: [] }) }
-              else { setGroupBy('slot'); setFilters({ ...filters, group: [wiseMen.id] }) }
-            }}>👑 Wise Men</button>
-          )}
-          {stockings && (
-            <button className={chip(stockingsOn)} onClick={() => {
-              if (stockingsOn) setFilters({ ...filters, group: [] })
-              else { setGroupBy('person'); setFilters({ ...filters, group: [stockings.id] }) }
-            }}>🧦 Stockings</button>
-          )}
-          {(Object.keys(QUICK) as Quick[]).map((q) => (
-            <button key={q} className={chip(filters.quick.includes(q))} onClick={() => toggleQuick(q)}>{QUICK[q].label}</button>
-          ))}
-        </div>
+        <ChipBar groupBy={groupBy} filters={filters} setGroupBy={setGroupBy} setFilters={setFilters} />
 
         {nFilters > 0 && (
           <p className="text-sm text-stone-500">

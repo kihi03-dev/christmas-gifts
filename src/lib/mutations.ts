@@ -76,3 +76,35 @@ export async function deleteHidingSpot(id: string) {
 }
 
 export type { PurchaseRoute }
+
+// ------------------------------------------------------------------ generic setup editing
+
+type Table = 'people' | 'stores' | 'gift_groups' | 'slot_templates' | 'slots' | 'seasons' | 'group_deadlines' | 'cousin_draws'
+
+export async function insertRow(table: Table, values: Record<string, unknown>) {
+  const id = (values.id as string | undefined) ?? crypto.randomUUID()
+  ok(await supabase.from(table).insert({ id, ...values }))
+  return id
+}
+
+export async function updateRow(table: Table, id: string, values: Record<string, unknown>) {
+  ok(await supabase.from(table).update(values).eq('id', id))
+}
+
+/** Friendlier message when the database refuses a delete because the row is still in use. */
+export async function deleteRow(table: Table, id: string, inUseMessage = 'This is still in use, so it can’t be deleted.') {
+  const res = await supabase.from(table).delete().eq('id', id)
+  if (res.error) throw new Error(res.error.code === '23503' ? inUseMessage : res.error.message)
+}
+
+export async function setTemplateGivers(templateId: string, personIds: string[]) {
+  ok(await supabase.from('slot_template_givers').delete().eq('template_id', templateId))
+  if (personIds.length)
+    ok(await supabase.from('slot_template_givers').insert(personIds.map((person_id) => ({ template_id: templateId, person_id }))))
+}
+
+export async function setSlotGivers(slotId: string, personIds: string[]) {
+  ok(await supabase.from('slot_givers').delete().eq('slot_id', slotId))
+  if (personIds.length)
+    ok(await supabase.from('slot_givers').insert(personIds.map((person_id) => ({ slot_id: slotId, person_id }))))
+}
