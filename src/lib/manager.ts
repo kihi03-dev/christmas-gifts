@@ -126,7 +126,15 @@ export function briefing(season: Season, slots: Slot[], items: Item[], deadlines
     })
   }
 
-  // 7. Everything finished.
+  // 7. Inbox ideas, once the shopping deadline is getting close.
+  const inbox = items.filter((i) => i.status === 'idea' && i.slot_ids.length === 0)
+  const shopDaysLeft = season.shop_by ? daysUntil(season.shop_by) : xmas
+  if (inbox.length && shopDaysLeft <= 21) {
+    lines.push({ id: 'inbox', tone: 'info', icon: '💡', text: `${plural(inbox.length, 'unassigned idea')} in your inbox`,
+      detail: 'Assign them to someone or let them go', to: '/ideas' })
+  }
+
+  // 8. Everything finished.
   if (slots.length && !open.length) lines.push({ id: 'done', tone: 'good', icon: '🎉', text: 'Every gift is done. Merry Christmas!' })
   else if (!lines.length) lines.push({ id: 'calm', tone: 'good', icon: '✨', text: 'Nothing needs you right now.' })
 

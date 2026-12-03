@@ -13,12 +13,12 @@ const STAMP: Partial<Record<ItemStatus, string>> = {
 
 export type ItemFields = Partial<Pick<Item,
   'title' | 'link' | 'notes' | 'price' | 'quantity' | 'purchase_route' | 'expected_arrival' |
-  'hidden_location' | 'photo_path' | 'status'>>
+  'hidden_location' | 'photo_path' | 'status' | 'maybe_for'>>
 
 export async function createIdea(seasonId: string, slotIds: string[], fields: ItemFields & { title: string }) {
   const id = crypto.randomUUID()
   ok(await supabase.from('items').insert({ id, season_id: seasonId, status: 'idea', ...fields }))
-  ok(await supabase.from('item_slots').insert(slotIds.map((slot_id) => ({ item_id: id, slot_id }))))
+  if (slotIds.length) ok(await supabase.from('item_slots').insert(slotIds.map((slot_id) => ({ item_id: id, slot_id }))))
   return id
 }
 
@@ -38,10 +38,10 @@ export async function setItemStores(itemId: string, storeIds: string[]) {
     ok(await supabase.from('item_stores').insert(storeIds.map((store_id) => ({ item_id: itemId, store_id }))))
 }
 
+/** Replace an item's slots. An empty list sends an idea back to the Ideas inbox. */
 export async function setItemSlots(itemId: string, slotIds: string[]) {
-  if (!slotIds.length) throw new Error('An item must belong to at least one slot')
   ok(await supabase.from('item_slots').delete().eq('item_id', itemId))
-  ok(await supabase.from('item_slots').insert(slotIds.map((slot_id) => ({ item_id: itemId, slot_id }))))
+  if (slotIds.length) ok(await supabase.from('item_slots').insert(slotIds.map((slot_id) => ({ item_id: itemId, slot_id }))))
 }
 
 export async function deleteItem(item: Item) {

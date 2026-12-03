@@ -7,13 +7,15 @@ import { useSeason } from '../lib/season'
 import { ITEM_STATUS } from '../lib/status'
 import type { Item, ItemStatus, Slot } from '../lib/types'
 import Sheet from './Sheet'
+import { PersonChips } from './ui'
 
 const input = 'w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-pine-600'
 const btn = 'rounded-lg px-4 py-2.5 font-medium disabled:opacity-50'
 const primary = `${btn} bg-pine-800 text-white`
 const secondary = `${btn} border border-stone-300 bg-white`
 
-type Props = { item: Item | null; slot: Slot; onClose: () => void; readOnly?: boolean; askHiddenFirst?: boolean }
+/** slot = the slot it was opened from; null for the Ideas inbox (unassigned ideas). */
+type Props = { item: Item | null; slot: Slot | null; onClose: () => void; readOnly?: boolean; askHiddenFirst?: boolean }
 
 /** Add / edit one gift item and move it through Idea → Chosen → Bought|Ordered → Arrived → Wrapped. */
 export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirst }: Props) {
@@ -25,7 +27,8 @@ export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirs
     expected_arrival: item?.expected_arrival ?? '', hidden_location: item?.hidden_location ?? '',
   })
   const [storeIds, setStoreIds] = useState<string[]>(item?.store_ids ?? [])
-  const [slotIds, setSlotIds] = useState<string[]>(item?.slot_ids ?? [slot.id])
+  const [slotIds, setSlotIds] = useState<string[]>(item?.slot_ids ?? (slot ? [slot.id] : []))
+  const [maybe, setMaybe] = useState<string[]>(item?.maybe_for ?? [])
   const [photo, setPhoto] = useState<File | null>(null)
   const [photoPreview, setPhotoPreview] = useState<string | null>(null)
   const [panel, setPanel] = useState<'choose' | 'order' | null>(null)
@@ -46,6 +49,8 @@ export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirs
       title: f.title.trim(), link: f.link.trim() || null, notes: f.notes.trim() || null,
       price: f.price ? Number(f.price) : null, quantity: Math.max(1, Number(f.quantity) || 1),
       expected_arrival: f.expected_arrival || null, hidden_location: f.hidden_location.trim() || null,
+      // Only sent when changed, so saving still works before the maybe_for column exists.
+      ...(sameIds(maybe, item?.maybe_for ?? []) ? {} : { maybe_for: maybe }),
     }
   }
 
@@ -88,8 +93,9 @@ export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirs
     deleteItem(item).then(reload).then(onClose, (e) => { setErr(e.message); setBusy(false) })
   }
 
-  const recipient = ref?.people.get(slot.recipient_id)?.name
-  const title = isNew ? `New idea · ${recipient} · ${slot.slot_name}` : item.title
+  const title = isNew
+    ? (slot ? `New idea · ${ref?.people.get(slot.recipient_id)?.name} · ${slot.slot_name}` : 'New idea')
+    : item.title
 
   return (
     <Sheet title={title} onClose={onClose}>
@@ -107,7 +113,9 @@ export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirs
         {/* Next-step actions */}
         {!isNew && !readOnly && !askHidden && (
           <div className="grid gap-2">
-            {status === 'idea' && panel !== 'choose' && <button className={primary} onClick={() => setPanel('choose')}>🎯 Choose this gift</button>}
+            {status === 'idea' && panel !== 'choose' && (slotIds.length
+              ? <button className={primary} onClick={() => setPanel('choose')}>🎯 Choose this gift</button>
+              : <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">💡 In your Ideas inbox. Assign it to a slot below to choose it.</p>)}
             {status === 'chosen' && panel !== 'order' && (
               <div className="grid grid-cols-2 gap-2">
                 <button className={primary} onClick={() => advance('bought', { purchase_route: 'store' }, true)}>🛍️ Bought in store</button>
@@ -185,8 +193,20 @@ export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirs
           <Field label="Where it's hidden" group><HidingPicker value={f.hidden_location} onPick={(name) => setF({ ...f, hidden_location: name })} /></Field>
         )}
 
+        {status === 'idea' && (
+          <Field group label="Maybe for">
+            <MaybeFor value={maybe} onChange={setMaybe} />
+          </Field>
+        )}
+
         <Field group label={slotIds.length > 1 ? `For ${slotIds.length} slots (shared)` : 'For'}>
-          <SlotPicker slots={slots} value={slotIds} onChange={setSlotIds} />
+          <SlotPicker slots={slots} value={slotIds} onChange={setSlotIds} allowEmpty={status === 'idea'} />
+          {!isNew && status === 'idea' && item.slot_ids.length > 0 && !readOnly && (
+            <button type="button" className="mt-2 text-sm text-stone-500 underline"
+              onClick={() => run(async () => { await updateItem(item.id, fields()); await setItemSlots(item.id, []) }, true)}>
+              Not sure yet: send back to the Ideas inbox
+            </button>
+          )}
         </Field>
 
         {err && <p className="text-sm text-berry-600">{err}</p>}
@@ -202,6 +222,8 @@ export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirs
 }
 
 // ------------------------------------------------------------------ helpers
+
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x))
 
 export const fmtDate = (d: string) => new Date(`${d}T12:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 
@@ -272,6 +294,19 @@ function HidingPicker({ value, onPick }: { value: string; onPick: (name: string)
   )
 }
 
+/** Soft "who might this suit" tags for ideas. Kids first; everyone else on request. */
+function MaybeFor({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const { ref } = useSeason()
+  const [all, setAll] = useState(false)
+  const people = [...(ref?.people.values() ?? [])].filter((p) => !p.retired && (all || p.role === 'Kid' || value.includes(p.id)))
+  return (
+    <div>
+      <PersonChips people={people} value={value} onChange={onChange} />
+      {!all && <button type="button" className="mt-2 text-sm text-stone-500 underline" onClick={() => setAll(true)}>Show everyone</button>}
+    </div>
+  )
+}
+
 function StorePicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const { ref, reload } = useSeason()
   const [adding, setAdding] = useState('')
@@ -301,7 +336,7 @@ function StorePicker({ value, onChange }: { value: string[]; onChange: (v: strin
   )
 }
 
-function SlotPicker({ slots, value, onChange }: { slots: Slot[]; value: string[]; onChange: (v: string[]) => void }) {
+function SlotPicker({ slots, value, onChange, allowEmpty }: { slots: Slot[]; value: string[]; onChange: (v: string[]) => void; allowEmpty?: boolean }) {
   const { ref } = useSeason()
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
@@ -312,14 +347,15 @@ function SlotPicker({ slots, value, onChange }: { slots: Slot[]; value: string[]
     [slots, q, ref])
   const toggle = (id: string) => {
     const next = value.includes(id) ? value.filter((x) => x !== id) : [...value, id]
-    if (next.length) onChange(next)
+    if (next.length || allowEmpty) onChange(next)
   }
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2">
         {chosen.map((s) => <span key={s.id} className="rounded-full bg-stone-100 px-3 py-1 text-sm">{label(s)}</span>)}
+        {!chosen.length && <span className="text-sm text-stone-500">Not assigned yet</span>}
         <button type="button" className="text-sm text-pine-700 underline" onClick={() => setOpen(!open)}>
-          {open ? 'Done' : 'Move / share…'}
+          {open ? 'Done' : chosen.length ? 'Move / share…' : 'Assign to a slot…'}
         </button>
       </div>
       {open && (

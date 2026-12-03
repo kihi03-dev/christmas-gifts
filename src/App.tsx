@@ -7,6 +7,7 @@ import { SeasonProvider } from './lib/season'
 import Gifts from './pages/Gifts'
 import SlotDetail from './pages/SlotDetail'
 import History from './pages/History'
+import Ideas from './pages/Ideas'
 import NewSeason from './pages/NewSeason'
 import SeasonSettings from './pages/SeasonSettings'
 import Setup from './pages/Setup'
@@ -42,6 +43,7 @@ function Routed() {
         <Route element={<Layout />}>
           <Route index element={<Today />} />
           <Route path="gifts" element={<Gifts />} />
+          <Route path="ideas" element={<Ideas />} />
           <Route path="slot/:id" element={<SlotDetail />} />
           <Route path="shopping" element={<Shopping />} />
           <Route path="setup" element={<Setup />} />

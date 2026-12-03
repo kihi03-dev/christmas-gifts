@@ -12,7 +12,7 @@ const cell = (v: unknown) => {
  */
 export async function exportCsv() {
   const [ref, seasons] = await Promise.all([loadReference(), loadSeasons()])
-  const header = ['Year', 'Gift', 'Status', 'For', 'From', 'Group', 'Category', 'Stores', 'Price', 'Quantity',
+  const header = ['Year', 'Gift', 'Status', 'For', 'Maybe for', 'From', 'Group', 'Category', 'Stores', 'Price', 'Quantity',
     'Link', 'Notes', 'Where hidden', 'Bought', 'Expected arrival', 'Slot done']
   const rows: unknown[][] = [header]
   const person = (id: string) => ref.people.get(id)?.name ?? ''
@@ -33,14 +33,15 @@ export async function exportCsv() {
     }
     for (const i of items) {
       const d = describe(i.slot_ids)
-      rows.push([season.year, i.title, ITEM_STATUS[i.status].label, d.for, d.from, d.group, d.category,
+      rows.push([season.year, i.title, ITEM_STATUS[i.status].label, d.for || (i.status === 'idea' ? '(Ideas inbox)' : ''),
+        (i.maybe_for ?? []).map(person).join(', '), d.from, d.group, d.category,
         i.store_ids.map((s) => ref.stores.get(s)?.name).join(', '), i.price, i.quantity, i.link, i.notes,
         i.hidden_location, i.purchase_route === 'online' ? 'online' : i.purchase_route === 'store' ? 'in store' : '',
         i.expected_arrival, d.done])
     }
     for (const s of slots.filter((s) => !items.some((i) => i.slot_ids.includes(s.id)))) {
       const d = describe([s.id])
-      rows.push([season.year, '', 'Empty', d.for, d.from, d.group, d.category, '', '', '', '', '', '', '', '', d.done])
+      rows.push([season.year, '', 'Empty', d.for, '', d.from, d.group, d.category, '', '', '', '', '', '', '', '', d.done])
     }
   }
 

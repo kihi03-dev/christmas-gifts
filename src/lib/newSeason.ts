@@ -64,11 +64,12 @@ async function fill(seasonId: string, year: number, seasons: Season[]) {
         .map((id) => oldById.get(id))
         .map((s) => s && newByKey.get(key(s.group_id, s.recipient_id, s.slot_name)))
         .filter((x): x is string => Boolean(x))
-      if (!targets.length) continue
+      if (!targets.length && it.slot_ids.length) continue // its slot doesn't recur: drop it
       const id: string = crypto.randomUUID()
       items.push({
         id, season_id: seasonId, title: it.title, status: 'idea', link: it.link, notes: it.notes,
         photo_path: it.photo_path, quantity: it.quantity, carried_from_year: it.carried_from_year ?? prev.year,
+        maybe_for: it.maybe_for ?? [], // every row needs the same columns in a bulk insert
       })
       targets.forEach((slot_id) => links.push({ item_id: id, slot_id }))
     }

@@ -3,6 +3,7 @@ import { NavLink, Outlet } from 'react-router-dom'
 const tabs = [
   { to: '/', label: 'Today', icon: '☀️' },
   { to: '/gifts', label: 'Gifts', icon: '🎁' },
+  { to: '/ideas', label: 'Ideas', icon: '💡' },
   { to: '/shopping', label: 'Shopping', icon: '🛒' },
   { to: '/setup', label: 'Setup', icon: '⚙️' },
 ]
@@ -32,7 +33,7 @@ export default function Layout() {
         <Outlet />
       </main>
 
-      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-stone-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-stone-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
         {tabs.map((t) => (
           <NavLink key={t.to} to={t.to} end={t.to === '/'}
             className={({ isActive }) =>
