@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { drawSide, loadTemplates, useAsync } from '../lib/data'
-import { insertRow, setSlotGivers } from '../lib/mutations'
+import { insertRow, setSlotGivers, updateRow } from '../lib/mutations'
 import { useSeason } from '../lib/season'
 import {
   drawSlot, lastGivers, loadDeadlines, saveSeasonBasics, setDeadline, setDraw, setOneOff,
@@ -83,6 +83,24 @@ export function OneOffsCard({ season }: { season: Season }) {
   const giversFor = (pid: string) => slotFor(pid)?.giver_ids ?? givers[pid] ?? prev.data!.get(pid) ?? []
   const act = (fn: () => Promise<unknown>) => { setErr(null); fn().then(reload, (e: Error) => setErr(e.message)) }
 
+  /** Add someone and tick them for this year. Reuses an existing (or retired) one-off with the same name. */
+  function addNew() {
+    const n = newName.trim()
+    if (!n) return
+    const existing = people.find((p) => p.name.toLowerCase() === n.toLowerCase())
+    if (existing && existing.role !== 'One-off') {
+      setErr(`${existing.name} is already in your people list as ${existing.role}${existing.retired ? ' (retired)' : ''}. ` +
+        'To list them here, change their role to One-off in Setup → People & cousins.')
+      return
+    }
+    act(async () => {
+      if (existing?.retired) await updateRow('people', existing.id, { retired: false })
+      const id = existing?.id ?? await insertRow('people', { name: n, role: 'One-off', sort: 9000 })
+      await setOneOff(season.id, other!.id, id, true, prev.data!.get(id) ?? [], slots, items)
+      setNewName('')
+    })
+  }
+
   return (
     <Card title="🙋 One-offs this year" desc="Tick who gets something this year. Each becomes a slot in the Other group.">
       <ul className="divide-y divide-stone-100">
@@ -110,9 +128,7 @@ export function OneOffsCard({ season }: { season: Season }) {
       </ul>
       <div className="mt-3 flex gap-2">
         <input className={inputCls} placeholder="Someone new (teacher, neighbor…)" value={newName} onChange={(e) => setNewName(e.target.value)} />
-        <button className={primaryBtn} onClick={() => newName.trim() && act(async () => {
-          await insertRow('people', { name: newName.trim(), role: 'One-off', sort: 9000 }); setNewName('')
-        })}>Add</button>
+        <button className={primaryBtn} onClick={addNew}>Add</button>
       </div>
       <ErrorText>{err}</ErrorText>
     </Card>
@@ -126,7 +142,13 @@ export function DrawsCard({ season }: { season: Season }) {
   const [err, setErr] = useState<string | null>(null)
   if (!ref || !templates.data) return null
 
-  const drawTemplates = templates.data.filter((t) => t.active && !t.recipient_id && drawSide(ref.groups.get(t.group_id)?.name ?? ''))
+  // Grouped by family (Thatcher, then Hill), kids in their usual order within each.
+  const sideOrder = { Thatcher: 0, Hill: 1 }
+  const sideOf = (t: { group_id: string }) => drawSide(ref.groups.get(t.group_id)?.name ?? '')
+  const kidSort = (t: { giver_ids: string[] }) => ref.people.get(t.giver_ids[0])?.sort ?? 999
+  const drawTemplates = templates.data
+    .filter((t) => t.active && !t.recipient_id && sideOf(t))
+    .sort((a, b) => sideOrder[sideOf(a)!] - sideOrder[sideOf(b)!] || kidSort(a) - kidSort(b))
   if (!drawTemplates.length) return null
   const people = [...ref.people.values()].filter((p) => !p.retired)
 

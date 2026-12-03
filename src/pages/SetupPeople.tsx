@@ -25,6 +25,11 @@ export default function SetupPeople() {
   const act = (fn: () => Promise<unknown>) => { setErr(null); fn().then(reload, (e: Error) => setErr(e.message.includes('duplicate') ? 'Someone with that name already exists.' : e.message)) }
   const add = () => {
     if (!name.trim()) return
+    const existing = people.find((p) => p.name.toLowerCase() === name.trim().toLowerCase())
+    if (existing) {
+      setErr(`${existing.name} is already listed under ${existing.role}${existing.retired ? ' (retired: use "Show retired people" below to restore them)' : ''}.`)
+      return
+    }
     act(async () => { await insertRow('people', { name: name.trim(), role, sort: people.length }); setName('') })
   }
 
