@@ -8,11 +8,13 @@ const base = process.env.BASE_PATH ?? '/'
 
 export default defineConfig({
   base,
+  define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
   plugins: [
     react(),
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: false, // registered in src/main.tsx so we can check for updates often
       includeAssets: ['favicon.svg'],
       manifest: {
         name: 'Christmas Gifts',

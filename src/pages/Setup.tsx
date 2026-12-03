@@ -41,6 +41,9 @@ export default function Setup() {
         <p className="mt-3 text-xs text-stone-400">
           Every table showing a number (even 0) means the database and security rules are working.
         </p>
+        <p className="mt-1 text-xs text-stone-400">
+          App version: {new Date(__BUILD_TIME__).toLocaleString()}
+        </p>
       </section>
     </Page>
   )
