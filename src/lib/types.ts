@@ -24,6 +24,7 @@ export interface Item {
   link: string | null; photo_path: string | null; notes: string | null
   price: number | null; quantity: number; purchase_route: PurchaseRoute | null
   expected_arrival: string | null; hidden_location: string | null; carried_from_year: number | null
+  bought_at: string | null
   slot_ids: string[]; store_ids: string[]
 }
 

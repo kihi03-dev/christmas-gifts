@@ -13,10 +13,10 @@ const btn = 'rounded-lg px-4 py-2.5 font-medium disabled:opacity-50'
 const primary = `${btn} bg-pine-800 text-white`
 const secondary = `${btn} border border-stone-300 bg-white`
 
-type Props = { item: Item | null; slot: Slot; onClose: () => void; readOnly?: boolean }
+type Props = { item: Item | null; slot: Slot; onClose: () => void; readOnly?: boolean; askHiddenFirst?: boolean }
 
 /** Add / edit one gift item and move it through Idea → Chosen → Bought|Ordered → Arrived → Wrapped. */
-export default function ItemSheet({ item, slot, onClose, readOnly }: Props) {
+export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirst }: Props) {
   const { ref, slots, active, reload } = useSeason()
   const isNew = !item
   const [f, setF] = useState({
@@ -29,7 +29,7 @@ export default function ItemSheet({ item, slot, onClose, readOnly }: Props) {
   const [photo, setPhoto] = useState<File | null>(null)
   const [photoPreview, setPhotoPreview] = useState<string | null>(null)
   const [panel, setPanel] = useState<'choose' | 'order' | null>(null)
-  const [askHidden, setAskHidden] = useState(false)
+  const [askHidden, setAskHidden] = useState(!!askHiddenFirst)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
@@ -210,7 +210,7 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
 function PriceQty({ f, set }: { f: { price: string; quantity: string }; set: (k: 'price' | 'quantity') => (e: { target: { value: string } }) => void }) {
   return (
     <div className="grid grid-cols-2 gap-2">
-      <Field label="Price (optional)">
+      <Field label="Price, total (optional)">
         <input className={input} type="number" inputMode="decimal" min="0" step="0.01" value={f.price} onChange={set('price')} placeholder="$" />
       </Field>
       <Field label="Quantity"><input className={input} type="number" inputMode="numeric" min="1" value={f.quantity} onChange={set('quantity')} /></Field>

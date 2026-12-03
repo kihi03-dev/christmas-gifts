@@ -1,5 +1,5 @@
-import { useMemo, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import ChipBar from '../components/ChipBar'
 import FilterSheet from '../components/FilterSheet'
 import GiftTable from '../components/GiftTable'
@@ -24,6 +24,16 @@ export default function Gifts() {
   const [phoneView, setPhoneView] = useStored<PhoneView>('gifts.phoneView', 'swipe')
   const [wideView, setWideView] = useStored<WideView>('gifts.wideView', 'board')
   const [showFilters, setShowFilters] = useState(false)
+
+  // Opened from a Today briefing line: apply the view it carries, then forget it.
+  const location = useLocation()
+  const navigate = useNavigate()
+  useEffect(() => {
+    const v = (location.state as { view?: { groupBy: GroupBy; filters: Filters } } | null)?.view
+    if (!v) return
+    setGroupBy(v.groupBy); setFilters(v.filters)
+    navigate('.', { replace: true, state: null })
+  }, [location.state])
 
   const groups = useMemo(() => {
     if (!ref) return []

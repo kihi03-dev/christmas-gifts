@@ -108,3 +108,18 @@ export async function setSlotGivers(slotId: string, personIds: string[]) {
   if (personIds.length)
     ok(await supabase.from('slot_givers').insert(personIds.map((person_id) => ({ slot_id: slotId, person_id }))))
 }
+
+// ------------------------------------------------------------------ check-ins
+
+/** Latest "ask again after" date per item (from "Not yet" answers). */
+export async function loadSnoozes(itemIds: string[]): Promise<Map<string, string>> {
+  if (!itemIds.length) return new Map()
+  const res = ok(await supabase.from('checkins').select('item_id,snooze_until,asked_at')
+    .in('item_id', itemIds).not('snooze_until', 'is', null).order('asked_at'))
+  const rows = res.data as { item_id: string; snooze_until: string }[]
+  return new Map(rows.map((r) => [r.item_id, r.snooze_until]))
+}
+
+export async function recordCheckin(itemId: string, answer: 'arrived' | 'not_yet', snoozeUntil: string | null = null) {
+  ok(await supabase.from('checkins').insert({ item_id: itemId, answer, snooze_until: snoozeUntil }))
+}

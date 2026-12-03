@@ -5,12 +5,13 @@ import Layout from './components/Layout'
 import { isConfigured } from './lib/supabase'
 import { SeasonProvider } from './lib/season'
 import Gifts from './pages/Gifts'
-import Placeholder from './pages/Placeholder'
 import SlotDetail from './pages/SlotDetail'
 import History from './pages/History'
 import NewSeason from './pages/NewSeason'
 import SeasonSettings from './pages/SeasonSettings'
 import Setup from './pages/Setup'
+import Shopping from './pages/Shopping'
+import Today from './pages/Today'
 import SetupLists from './pages/SetupLists'
 import SetupPeople from './pages/SetupPeople'
 import SetupRecurring from './pages/SetupRecurring'
@@ -39,10 +40,10 @@ function Routed() {
     <HashRouter>
       <Routes>
         <Route element={<Layout />}>
-          <Route index element={<Placeholder title="Today" phase={6} />} />
+          <Route index element={<Today />} />
           <Route path="gifts" element={<Gifts />} />
           <Route path="slot/:id" element={<SlotDetail />} />
-          <Route path="shopping" element={<Placeholder title="Shopping" phase={6} />} />
+          <Route path="shopping" element={<Shopping />} />
           <Route path="setup" element={<Setup />} />
           <Route path="history" element={<History />} />
           <Route path="season" element={<SeasonSettings />} />
