@@ -1,0 +1,66 @@
+import { supabase } from './supabase'
+import type { Item, ItemStatus, PurchaseRoute } from './types'
+
+function ok<T extends { error: { message: string } | null }>(res: T): T {
+  if (res.error) throw new Error(res.error.message)
+  return res
+}
+
+/** Timestamp column to stamp when an item enters a status. */
+const STAMP: Partial<Record<ItemStatus, string>> = {
+  chosen: 'chosen_at', bought: 'bought_at', ordered: 'bought_at', arrived: 'arrived_at', wrapped: 'wrapped_at',
+}
+
+export type ItemFields = Partial<Pick<Item,
+  'title' | 'link' | 'notes' | 'price' | 'quantity' | 'purchase_route' | 'expected_arrival' |
+  'hidden_location' | 'photo_path' | 'status'>>
+
+export async function createIdea(seasonId: string, slotIds: string[], fields: ItemFields & { title: string }) {
+  const id = crypto.randomUUID()
+  ok(await supabase.from('items').insert({ id, season_id: seasonId, status: 'idea', ...fields }))
+  ok(await supabase.from('item_slots').insert(slotIds.map((slot_id) => ({ item_id: id, slot_id }))))
+  return id
+}
+
+export async function updateItem(id: string, fields: ItemFields) {
+  const patch: Record<string, unknown> = { ...fields }
+  if (fields.status && STAMP[fields.status]) patch[STAMP[fields.status]!] = new Date().toISOString()
+  ok(await supabase.from('items').update(patch).eq('id', id))
+}
+
+export async function setItemStatus(id: string, status: ItemStatus, extra: ItemFields = {}) {
+  await updateItem(id, { ...extra, status })
+}
+
+export async function setItemStores(itemId: string, storeIds: string[]) {
+  ok(await supabase.from('item_stores').delete().eq('item_id', itemId))
+  if (storeIds.length)
+    ok(await supabase.from('item_stores').insert(storeIds.map((store_id) => ({ item_id: itemId, store_id }))))
+}
+
+export async function setItemSlots(itemId: string, slotIds: string[]) {
+  if (!slotIds.length) throw new Error('An item must belong to at least one slot')
+  ok(await supabase.from('item_slots').delete().eq('item_id', itemId))
+  ok(await supabase.from('item_slots').insert(slotIds.map((slot_id) => ({ item_id: itemId, slot_id }))))
+}
+
+export async function deleteItem(item: Item) {
+  ok(await supabase.from('items').delete().eq('id', item.id))
+  // Carried-over ideas can share a photo with last year's copy: only delete unused files.
+  if (item.photo_path) {
+    const { count } = await supabase.from('items').select('id', { count: 'exact', head: true }).eq('photo_path', item.photo_path)
+    if (!count) await supabase.storage.from('photos').remove([item.photo_path])
+  }
+}
+
+export async function setSlotDone(slotId: string, done: boolean) {
+  ok(await supabase.from('slots').update({ done, done_at: done ? new Date().toISOString() : null }).eq('id', slotId))
+}
+
+export async function addStore(name: string) {
+  const id = crypto.randomUUID()
+  ok(await supabase.from('stores').insert({ id, name: name.trim() }))
+  return id
+}
+
+export type { PurchaseRoute }

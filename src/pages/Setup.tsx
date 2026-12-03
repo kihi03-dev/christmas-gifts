@@ -2,12 +2,26 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import Page from '../components/Page'
+import { startSeason } from '../lib/newSeason'
+import { useSeason } from '../lib/season'
 import { supabase } from '../lib/supabase'
 
 const TABLES = ['people', 'stores', 'gift_groups', 'slot_templates', 'seasons', 'slots', 'items'] as const
 
 export default function Setup() {
   const { session } = useAuth()
+  const { active, seasons, reload } = useSeason()
+  const [starting, setStarting] = useState(false)
+  const [startErr, setStartErr] = useState<string | null>(null)
+  const nextYear = Math.max(new Date().getFullYear(), ...seasons.map((s) => s.year + 1))
+
+  async function start() {
+    if (!confirm(`Start Christmas ${nextYear}? This creates all the recurring slots and carries over last year's unchosen ideas.`)) return
+    setStarting(true); setStartErr(null)
+    try { await startSeason(nextYear, seasons); await reload() }
+    catch (e) { setStartErr((e as Error).message) }
+    finally { setStarting(false) }
+  }
   const [counts, setCounts] = useState<Record<string, number | string>>({})
 
   useEffect(() => {
@@ -21,6 +35,22 @@ export default function Setup() {
   return (
     <Page title="Setup"
       actions={<button onClick={() => supabase.auth.signOut()} className="text-sm text-stone-500 underline">Sign out</button>}>
+      <section className="mb-4 rounded-xl border border-stone-200 bg-white p-5">
+        <h2 className="font-semibold">🎄 Season</h2>
+        {active
+          ? <p className="mt-1 text-sm text-stone-600">Christmas {active.year} is the current season.</p>
+          : (
+            <>
+              <p className="mt-1 text-sm text-stone-600">No season is active.</p>
+              <button disabled={starting} onClick={start}
+                className="mt-3 rounded-lg bg-pine-800 px-4 py-2.5 font-medium text-white disabled:opacity-60">
+                {starting ? 'Creating slots…' : `Start Christmas ${nextYear}`}
+              </button>
+              <p className="mt-2 text-xs text-stone-500">Cousin draws, one-offs and deadlines get added in the full season wizard (coming in phase 5).</p>
+            </>
+          )}
+        {startErr && <p className="mt-2 text-sm text-berry-600">{startErr}</p>}
+      </section>
       <Link to="/history" className="mb-4 flex items-center justify-between rounded-xl border border-stone-200 bg-white p-5 hover:bg-stone-50">
         <span><span className="font-semibold">📜 Past years</span><span className="block text-sm text-stone-500">What everyone got in previous Christmases</span></span>
         <span className="text-stone-400">›</span>

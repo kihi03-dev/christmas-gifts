@@ -3,7 +3,10 @@ import { AuthProvider, useAuth } from './auth/AuthProvider'
 import Login from './auth/Login'
 import Layout from './components/Layout'
 import { isConfigured } from './lib/supabase'
+import { SeasonProvider } from './lib/season'
+import Gifts from './pages/Gifts'
 import Placeholder from './pages/Placeholder'
+import SlotDetail from './pages/SlotDetail'
 import History from './pages/History'
 import Setup from './pages/Setup'
 
@@ -27,17 +30,20 @@ function Routed() {
   if (!session) return <Login />
   return (
     // HashRouter keeps deep links working on GitHub Pages (no server-side routing).
+    <SeasonProvider>
     <HashRouter>
       <Routes>
         <Route element={<Layout />}>
           <Route index element={<Placeholder title="Today" phase={6} />} />
-          <Route path="gifts" element={<Placeholder title="Gifts" phase={4} />} />
+          <Route path="gifts" element={<Gifts />} />
+          <Route path="slot/:id" element={<SlotDetail />} />
           <Route path="shopping" element={<Placeholder title="Shopping" phase={6} />} />
           <Route path="setup" element={<Setup />} />
           <Route path="history" element={<History />} />
         </Route>
       </Routes>
     </HashRouter>
+    </SeasonProvider>
   )
 }
 
