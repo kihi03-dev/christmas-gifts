@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from './supabase'
-import type { GiftGroup, Item, Person, Reference, Season, Slot, Store } from './types'
+import type { GiftGroup, HidingSpot, Item, Person, Reference, Season, Slot, Store } from './types'
 
 function check<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message)
@@ -10,15 +10,18 @@ function check<T>(res: { data: T | null; error: { message: string } | null }): T
 const byId = <T extends { id: string }>(rows: T[]) => new Map(rows.map((r) => [r.id, r]))
 
 export async function loadReference(): Promise<Reference> {
-  const [people, groups, stores] = await Promise.all([
+  const [people, groups, stores, spots] = await Promise.all([
     supabase.from('people').select('id,name,role,retired,sort').order('sort'),
     supabase.from('gift_groups').select('id,name,category,sort').order('sort'),
     supabase.from('stores').select('id,name').order('name'),
+    supabase.from('hiding_spots').select('id,name,sort').order('sort').order('name'),
   ])
   return {
     people: byId(check<Person[]>(people)),
     groups: byId(check<GiftGroup[]>(groups)),
     stores: byId(check<Store[]>(stores)),
+    // Tolerate the table not existing yet (migration 0003 not run): just no suggestions.
+    hidingSpots: spots.error ? [] : (spots.data as HidingSpot[]),
   }
 }
 

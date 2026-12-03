@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  addStore, createIdea, deleteItem, setItemSlots, setItemStatus, setItemStores, updateItem, type ItemFields,
+  addHidingSpot, addStore, createIdea, deleteItem, setItemSlots, setItemStatus, setItemStores, updateItem, type ItemFields,
 } from '../lib/mutations'
 import { photoUrl, removePhoto, uploadPhoto } from '../lib/photos'
 import { useSeason } from '../lib/season'
@@ -32,13 +32,11 @@ export default function ItemSheet({ item, slot, onClose, readOnly }: Props) {
   const [askHidden, setAskHidden] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  const hiddenRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (photo) { const u = URL.createObjectURL(photo); setPhotoPreview(u); return () => URL.revokeObjectURL(u) }
     if (item?.photo_path) photoUrl(item.photo_path).then(setPhotoPreview)
   }, [photo, item?.photo_path])
-  useEffect(() => { if (askHidden) hiddenRef.current?.focus() }, [askHidden])
 
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
   const status: ItemStatus = item?.status ?? 'idea'
@@ -143,12 +141,9 @@ export default function ItemSheet({ item, slot, onClose, readOnly }: Props) {
         )}
         {askHidden && (
           <Panel title="🤫 Where did you hide it?">
-            <input ref={hiddenRef} className={input} placeholder="e.g. top shelf of master closet"
-              value={f.hidden_location} onChange={set('hidden_location')} />
-            <div className="flex gap-2">
-              <button className={primary} onClick={() => run(async () => { await updateItem(item!.id, fields()) }, true)}>Save</button>
-              <button className={secondary} onClick={onClose}>Skip</button>
-            </div>
+            <HidingPicker value={f.hidden_location}
+              onPick={(name) => run(async () => { await updateItem(item!.id, { hidden_location: name || null }) }, true)} />
+            <button className="text-sm text-stone-500 underline" onClick={onClose}>Skip for now</button>
           </Panel>
         )}
 
@@ -179,7 +174,7 @@ export default function ItemSheet({ item, slot, onClose, readOnly }: Props) {
         )}
         {status === 'ordered' && <Field label="Expected arrival"><input type="date" className={input} value={f.expected_arrival} onChange={set('expected_arrival')} /></Field>}
         {['bought', 'arrived', 'wrapped'].includes(status) && !askHidden && (
-          <Field label="Where it's hidden"><input className={input} value={f.hidden_location} onChange={set('hidden_location')} /></Field>
+          <Field label="Where it's hidden" group><HidingPicker value={f.hidden_location} onPick={(name) => setF({ ...f, hidden_location: name })} /></Field>
         )}
 
         <Field group label={slotIds.length > 1 ? `For ${slotIds.length} slots (shared)` : 'For'}>
@@ -229,6 +224,43 @@ function StatusOverride({ status, onPick }: { status: ItemStatus; onPick: (s: It
       className="rounded-lg border border-stone-300 bg-white px-2 py-1 text-sm text-stone-600">
       {(Object.keys(ITEM_STATUS) as ItemStatus[]).map((s) => <option key={s} value={s}>Set to {ITEM_STATUS[s].label}</option>)}
     </select>
+  )
+}
+
+/** Tap a standard hiding spot, or add a new one (saved to the list for next time). */
+function HidingPicker({ value, onPick }: { value: string; onPick: (name: string) => void }) {
+  const { ref, reload } = useSeason()
+  const [other, setOther] = useState(false)
+  const [text, setText] = useState('')
+  const spots = ref?.hidingSpots ?? []
+  const names = spots.map((s) => s.name)
+  if (value && !names.includes(value)) names.push(value)
+  const chip = (on: boolean) =>
+    `rounded-full border px-3 py-2 text-sm ${on ? 'border-pine-800 bg-pine-800 text-white' : 'border-stone-300 bg-white'}`
+
+  async function addOther() {
+    const name = text.trim()
+    if (!name) return
+    await addHidingSpot(name).catch(() => {}) // still record it on the item if the list can't be saved
+    await reload()
+    setOther(false); setText('')
+    onPick(name)
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        {names.map((n) => <button type="button" key={n} className={chip(n === value)} onClick={() => onPick(n === value ? '' : n)}>{n}</button>)}
+        {!other && <button type="button" className={`${chip(false)} border-dashed text-pine-700`} onClick={() => setOther(true)}>+ Somewhere else</button>}
+      </div>
+      {other && (
+        <div className="flex gap-2">
+          <input autoFocus className={input} placeholder="e.g. top shelf of master closet" value={text}
+            onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addOther() } }} />
+          <button type="button" className={primary} onClick={addOther}>Save</button>
+        </div>
+      )}
+    </div>
   )
 }
 

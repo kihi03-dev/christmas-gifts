@@ -63,4 +63,16 @@ export async function addStore(name: string) {
   return id
 }
 
+export async function addHidingSpot(name: string) {
+  ok(await supabase.from('hiding_spots').upsert({ name: name.trim() }, { onConflict: 'owner_id,name', ignoreDuplicates: true }))
+}
+
+export async function renameHidingSpot(id: string, name: string) {
+  ok(await supabase.from('hiding_spots').update({ name: name.trim() }).eq('id', id))
+}
+
+export async function deleteHidingSpot(id: string) {
+  ok(await supabase.from('hiding_spots').delete().eq('id', id))
+}
+
 export type { PurchaseRoute }

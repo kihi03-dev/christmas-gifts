@@ -5,6 +5,7 @@ export type PersonRole =
 
 export interface Person { id: string; name: string; role: PersonRole; retired: boolean; sort: number }
 export interface Store { id: string; name: string }
+export interface HidingSpot { id: string; name: string; sort: number }
 export interface GiftGroup { id: string; name: string; category: string; sort: number }
 
 export interface Season {
@@ -31,4 +32,5 @@ export interface Reference {
   people: Map<string, Person>
   groups: Map<string, GiftGroup>
   stores: Map<string, Store>
+  hidingSpots: HidingSpot[]
 }

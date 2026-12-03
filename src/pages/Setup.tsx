@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
+import HidingSpotsEditor from '../components/HidingSpotsEditor'
 import Page from '../components/Page'
 import { startSeason } from '../lib/newSeason'
 import { useSeason } from '../lib/season'
@@ -51,6 +52,7 @@ export default function Setup() {
           )}
         {startErr && <p className="mt-2 text-sm text-berry-600">{startErr}</p>}
       </section>
+      <HidingSpotsEditor />
       <Link to="/history" className="mb-4 flex items-center justify-between rounded-xl border border-stone-200 bg-white p-5 hover:bg-stone-50">
         <span><span className="font-semibold">📜 Past years</span><span className="block text-sm text-stone-500">What everyone got in previous Christmases</span></span>
         <span className="text-stone-400">›</span>
