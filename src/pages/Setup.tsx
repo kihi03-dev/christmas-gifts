@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import HidingSpotsEditor from '../components/HidingSpotsEditor'
 import Page from '../components/Page'
+import { exportCsv } from '../lib/exportCsv'
 import { useSeason } from '../lib/season'
 import { supabase } from '../lib/supabase'
 
@@ -38,8 +39,26 @@ export default function Setup() {
         <NavRow to="/history" icon="📜" title="Past years" desc="What everyone got in previous Christmases" />
       </div>
       <HidingSpotsEditor />
+      <ExportCard />
       <ConnectionCheck email={session?.user.email} />
     </Page>
+  )
+}
+
+function ExportCard() {
+  const [state, setState] = useState<'idle' | 'busy' | 'done' | string>('idle')
+  const run = () => { setState('busy'); exportCsv().then(() => setState('done'), (e: Error) => setState(e.message)) }
+  return (
+    <section className="mb-4 rounded-xl border border-stone-200 bg-white p-5">
+      <h2 className="font-semibold">⬇️ Backup</h2>
+      <p className="mt-1 text-sm text-stone-500">Download every season as a spreadsheet (CSV) that opens in Excel or Google Sheets.</p>
+      <button disabled={state === 'busy'} onClick={run}
+        className="mt-3 rounded-lg border border-stone-300 bg-white px-4 py-2.5 font-medium disabled:opacity-50">
+        {state === 'busy' ? 'Preparing…' : 'Export to CSV'}
+      </button>
+      {state === 'done' && <span className="ml-3 text-sm text-pine-700">Downloaded ✓</span>}
+      {!['idle', 'busy', 'done'].includes(state) && <p className="mt-2 text-sm text-berry-600">{state}</p>}
+    </section>
   )
 }
 

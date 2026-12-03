@@ -158,11 +158,19 @@ export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirs
         <Field label="Photo" group>
           {photoPreview && <img src={photoPreview} alt="" className="mb-2 max-h-56 rounded-lg object-contain" />}
           {!readOnly && (
-            <label className={`${secondary} inline-block cursor-pointer`}>
-              📷 {photoPreview ? 'Replace photo' : 'Add photo'}
-              <input type="file" accept="image/*" className="hidden" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
-            </label>
+            <div className="flex flex-wrap gap-2">
+              {/* capture="environment" opens the back camera directly on phones; computers fall back to a file picker. */}
+              <label className={`${secondary} inline-block cursor-pointer`}>
+                📷 Take photo
+                <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
+              </label>
+              <label className={`${secondary} inline-block cursor-pointer`}>
+                🖼️ {photoPreview ? 'Replace from gallery' : 'Choose from gallery'}
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
+              </label>
+            </div>
           )}
+          {photo && <p className="mt-1 text-xs text-amber-700">New photo picked. Tap {isNew ? 'Add idea' : 'Save changes'} below to keep it.</p>}
         </Field>
         <Field label="Notes"><textarea className={input} rows={2} value={f.notes} onChange={set('notes')} /></Field>
 
