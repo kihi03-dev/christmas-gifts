@@ -31,3 +31,5 @@ dist-ssr
 # Planning notes mention family names: keep local only
 prd.md
 PLAN.md
+# Local-only scripts and generated SQL containing family data
+private/

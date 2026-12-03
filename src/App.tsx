@@ -4,6 +4,7 @@ import Login from './auth/Login'
 import Layout from './components/Layout'
 import { isConfigured } from './lib/supabase'
 import Placeholder from './pages/Placeholder'
+import History from './pages/History'
 import Setup from './pages/Setup'
 
 function NotConfigured() {
@@ -33,6 +34,7 @@ function Routed() {
           <Route path="gifts" element={<Placeholder title="Gifts" phase={4} />} />
           <Route path="shopping" element={<Placeholder title="Shopping" phase={6} />} />
           <Route path="setup" element={<Setup />} />
+          <Route path="history" element={<History />} />
         </Route>
       </Routes>
     </HashRouter>
