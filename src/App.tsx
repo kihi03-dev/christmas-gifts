@@ -1,0 +1,49 @@
+import { HashRouter, Route, Routes } from 'react-router-dom'
+import { AuthProvider, useAuth } from './auth/AuthProvider'
+import Login from './auth/Login'
+import Layout from './components/Layout'
+import { isConfigured } from './lib/supabase'
+import Placeholder from './pages/Placeholder'
+import Setup from './pages/Setup'
+
+function NotConfigured() {
+  return (
+    <div className="min-h-full flex items-center justify-center p-6">
+      <div className="max-w-md rounded-2xl border border-stone-200 bg-white p-6 text-sm">
+        <h1 className="text-lg font-semibold text-pine-800">Almost there</h1>
+        <p className="mt-2">
+          The app isn't connected to Supabase yet. Copy <code>.env.example</code> to <code>.env.local</code>,
+          fill in your project URL and anon key, then restart the app.
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function Routed() {
+  const { session, loading } = useAuth()
+  if (loading) return <div className="p-8 text-stone-400">Loading…</div>
+  if (!session) return <Login />
+  return (
+    // HashRouter keeps deep links working on GitHub Pages (no server-side routing).
+    <HashRouter>
+      <Routes>
+        <Route element={<Layout />}>
+          <Route index element={<Placeholder title="Today" phase={6} />} />
+          <Route path="gifts" element={<Placeholder title="Gifts" phase={4} />} />
+          <Route path="shopping" element={<Placeholder title="Shopping" phase={6} />} />
+          <Route path="setup" element={<Setup />} />
+        </Route>
+      </Routes>
+    </HashRouter>
+  )
+}
+
+export default function App() {
+  if (!isConfigured) return <NotConfigured />
+  return (
+    <AuthProvider>
+      <Routed />
+    </AuthProvider>
+  )
+}
