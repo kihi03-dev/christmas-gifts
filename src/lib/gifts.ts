@@ -1,9 +1,9 @@
 import { slotStatus, SLOT_STATUS, type SlotStatus } from './status'
 import type { Item, Reference, Slot } from './types'
 
-export type GroupBy = 'person' | 'giver' | 'group' | 'category' | 'store' | 'status'
+export type GroupBy = 'person' | 'slot' | 'giver' | 'group' | 'category' | 'store' | 'status'
 export const GROUP_BY: Record<GroupBy, string> = {
-  person: 'Person', giver: 'Giver', group: 'Gift group', category: 'Category', store: 'Store', status: 'Status',
+  person: 'Person', slot: 'Slot (Gold, Myrrh…)', giver: 'Giver', group: 'Gift group', category: 'Category', store: 'Store', status: 'Status',
 }
 
 export type Quick = 'decide' | 'buy' | 'arrive' | 'wrap' | 'notdone'
@@ -70,6 +70,13 @@ export function groupRows(rows: Row[], by: GroupBy, ref: Reference): Group[] {
         const ids = [...slot.giver_ids].sort((a, b) => personOrder(a) - personOrder(b))
         put(ids.join('+') || 'none', ids.map((i) => ref.people.get(i)?.name).join(' & ') || 'No giver',
           Math.min(...ids.map(personOrder), 9999) + ids.length / 10, row); break
+      }
+      case 'slot': {
+        // Order by the group, then the slot's position in the recurring setup (Gold, Frankincense, Myrrh…).
+        const prev = map.get(slot.slot_name)?.order ?? Infinity
+        put(slot.slot_name, slot.slot_name, Math.min(prev, (g?.sort ?? 99) * 10000 + slot.sort), row)
+        map.get(slot.slot_name)!.order = Math.min(prev, (g?.sort ?? 99) * 10000 + slot.sort)
+        break
       }
       case 'group': put(slot.group_id, g?.name ?? '?', g?.sort ?? 99, row); break
       case 'category': put(g?.category ?? '?', g?.category ?? '?', g?.sort ?? 99, row); break

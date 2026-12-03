@@ -43,6 +43,8 @@ export default function Gifts() {
 
   const stockings = [...ref.groups.values()].find((g) => g.name === 'Stockings')
   const stockingsOn = !!stockings && groupBy === 'person' && filters.group.length === 1 && filters.group[0] === stockings.id
+  const wiseMen = [...ref.groups.values()].find((g) => g.name === 'Wise Men')
+  const wiseOn = !!wiseMen && groupBy === 'slot' && filters.group.length === 1 && filters.group[0] === wiseMen.id
   const toggleQuick = (q: Quick) =>
     setFilters({ ...filters, quick: filters.quick.includes(q) ? filters.quick.filter((x) => x !== q) : [...filters.quick, q] })
   const shown = new Set(groups.flatMap((g) => g.rows.map((r) => r.slot.id))).size
@@ -89,6 +91,12 @@ export default function Gifts() {
         </div>
 
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
+          {wiseMen && (
+            <button className={chip(wiseOn)} onClick={() => {
+              if (wiseOn) { setGroupBy('person'); setFilters({ ...filters, group: [] }) }
+              else { setGroupBy('slot'); setFilters({ ...filters, group: [wiseMen.id] }) }
+            }}>👑 Wise Men</button>
+          )}
           {stockings && (
             <button className={chip(stockingsOn)} onClick={() => {
               if (stockingsOn) setFilters({ ...filters, group: [] })
