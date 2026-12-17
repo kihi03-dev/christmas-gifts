@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import ItemSheet, { fmtDate, STAGES } from '../components/ItemSheet'
+import ItemSheet, { STAGES } from '../components/ItemSheet'
 import Page from '../components/Page'
 import TodoList from '../components/TodoList'
 import { setItemStatus, setSlotDone, setSlotReady } from '../lib/mutations'
-import { photoUrl } from '../lib/photos'
 import { itemsFor, useSeason } from '../lib/season'
 import { allInHand, ITEM_STATUS, SLOT_STATUS, slotStatus } from '../lib/status'
 import type { Item, ItemStatus } from '../lib/types'
@@ -44,6 +43,15 @@ export default function SlotDetail() {
       setEditing({ item: { ...item, status: next }, askHidden: true })
   })
 
+  /** Stage picked from a gift's ▾ menu. Bought / Arrived then ask where it's hidden; Ordered opens the gift for its arrival date. */
+  function pickStage(item: Item, next: ItemStatus) {
+    if (next === item.status) return
+    if (next === 'ordered') return setEditing({ item, stage: 'ordered' })
+    if (next === 'bought') return quick(item, 'bought', 'store')
+    if (next === 'idea' || next === 'chosen') return quick(item, next, null)
+    quick(item, next)
+  }
+
   const toggleReady = () => act(() => setSlotReady(slot.id, !slot.ready))
   function toggleDone() {
     if (!slot!.done && !allWrapped &&
@@ -62,7 +70,7 @@ export default function SlotDetail() {
       {/* Add a gift straight at any stage */}
       <div className="mb-6">
         <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-stone-500">Add</p>
-        <div className="grid grid-cols-6 gap-1 md:max-w-xl">
+        <div className="grid grid-cols-6 gap-1 md:max-w-xl [&>*]:min-w-0">
           {STAGES.map((s) => (
             <button key={s} onClick={() => setEditing({ item: null, stage: s })}
               className="flex flex-col items-center rounded-lg border border-dashed border-pine-600 bg-white px-0.5 py-1.5 text-[11px] leading-tight text-pine-800 active:bg-pine-50">
@@ -72,23 +80,23 @@ export default function SlotDetail() {
         </div>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <div className="space-y-6">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <div className="min-w-0 space-y-6">
           <section>
             <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-stone-500">Chosen ({chosen.length})</h2>
             {chosen.length === 0
               ? <p className="rounded-xl border border-dashed border-stone-300 p-4 text-sm text-stone-500">Nothing chosen yet.</p>
-              : <ul className="space-y-2">{chosen.map((i) => <ItemTile key={i.id} item={i} busy={busy} onOpen={() => setEditing({ item: i })} quick={quick} onStage={(s) => setEditing({ item: i, stage: s })} />)}</ul>}
+              : <ul className="space-y-2">{chosen.map((i) => <ItemTile key={i.id} item={i} busy={busy} onOpen={() => setEditing({ item: i })} onStage={(s) => pickStage(i, s)} />)}</ul>}
           </section>
           <section>
             <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-stone-500">Ideas ({ideas.length})</h2>
             {ideas.length === 0
               ? <p className="text-sm text-stone-400">Tap 💡 Idea above to add one.</p>
-              : <ul className="space-y-2">{ideas.map((i) => <ItemTile key={i.id} item={i} busy={busy} onOpen={() => setEditing({ item: i })} quick={quick} onStage={(s) => setEditing({ item: i, stage: s })} />)}</ul>}
+              : <ul className="space-y-2">{ideas.map((i) => <ItemTile key={i.id} item={i} busy={busy} onOpen={() => setEditing({ item: i })} onStage={(s) => pickStage(i, s)} />)}</ul>}
           </section>
         </div>
 
-        <section>
+        <section className="min-w-0">
           <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-stone-500">To do</h2>
           <TodoList todos={todos.filter((t) => t.slot_id === slot.id)} slotId={slot.id} />
         </section>
@@ -117,53 +125,30 @@ export default function SlotDetail() {
   )
 }
 
-function ItemTile({ item, busy, onOpen, quick, onStage }: {
-  item: Item; busy: boolean; onOpen: () => void
-  quick: (i: Item, next: ItemStatus, route?: 'store' | 'online' | null) => void
-  onStage: (s: ItemStatus) => void
-}) {
-  const { ref } = useSeason()
+function ItemTile({ item, busy, onOpen, onStage }: { item: Item; busy: boolean; onOpen: () => void; onStage: (s: ItemStatus) => void }) {
   const s = ITEM_STATUS[item.status]
-  const [thumb, setThumb] = useState<string | null>(null)
   const [menu, setMenu] = useState(false)
-  useEffect(() => { if (item.photo_path) photoUrl(item.photo_path).then(setThumb) }, [item.photo_path])
-  const stores = item.store_ids.map((id) => ref?.stores.get(id)?.name).join(', ')
-  const others = item.slot_ids.length - 1
-  const step = 'shrink-0 rounded-lg border border-pine-600 bg-white px-2.5 py-1.5 text-xs font-medium text-pine-800 active:bg-pine-50 disabled:opacity-50'
-
   return (
     <li className="rounded-xl border border-stone-200 bg-white">
-      <div className="flex items-center gap-3 p-3">
-        <button onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-          {thumb
-            ? <img src={thumb} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" />
-            : <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-xl">{s.icon}</span>}
-          <span className="min-w-0 flex-1">
-            <span className="block font-medium">{item.title}{item.quantity > 1 && <span className="text-stone-400"> ×{item.quantity}</span>}</span>
-            <span className="block truncate text-xs text-stone-500">
-              {[
-                item.status !== 'idea' && `${s.icon} ${s.label}`,
-                item.status === 'ordered' && item.expected_arrival && `due ${fmtDate(item.expected_arrival)}`,
-                stores, item.price != null && `$${item.price}`,
-                item.hidden_location && `🤫 ${item.hidden_location}`,
-                others > 0 && `👨‍👩‍👧‍👦 +${others}`,
-                item.carried_from_year && `↩ ${item.carried_from_year}`,
-                item.link && '🔗', item.notes && '📝',
-              ].filter(Boolean).join(' · ')}
-            </span>
-          </span>
+      <div className="flex items-center gap-2 p-2">
+        <button disabled={busy} onClick={() => setMenu(!menu)} aria-label={`Stage: ${s.label}. Change`} aria-expanded={menu}
+          className={`flex shrink-0 items-center gap-0.5 rounded-lg border px-2 py-1.5 ${menu ? 'border-pine-800 bg-pine-50' : 'border-stone-200 bg-stone-50'} disabled:opacity-50`}>
+          <span className="text-xl leading-none">{s.icon}</span><span className="text-xs text-stone-500">▾</span>
         </button>
-        {/* Next step, one tap */}
-        {item.status === 'idea' && <button disabled={busy} className={step} onClick={() => onStage('chosen')}>🎯 Choose</button>}
-        {item.status === 'chosen' && <button disabled={busy} className={step} onClick={() => setMenu(!menu)}>🛍️ Bought ▾</button>}
-        {item.status === 'ordered' && <button disabled={busy} className={step} onClick={() => quick(item, 'arrived')}>📬 Arrived</button>}
-        {(item.status === 'bought' || item.status === 'arrived') && <button disabled={busy} className={step} onClick={() => quick(item, 'wrapped')}>🎁 Wrapped</button>}
+        <button onClick={onOpen} className="flex min-w-0 flex-1 items-center justify-between gap-2 py-1.5 text-left">
+          <span className="min-w-0 break-words font-medium">{item.title}{item.quantity > 1 && <span className="text-stone-400"> ×{item.quantity}</span>}</span>
+          <span className="shrink-0 text-stone-300" aria-hidden>›</span>
+        </button>
       </div>
       {menu && (
-        <div className="grid grid-cols-3 gap-1 border-t border-stone-100 p-2">
-          <button className={step} onClick={() => { setMenu(false); quick(item, 'bought', 'store') }}>🛍️ In store</button>
-          <button className={step} onClick={() => { setMenu(false); onStage('ordered') }}>📦 Ordered online</button>
-          <button className={step} onClick={() => { setMenu(false); quick(item, 'bought', null) }}>🛠️ Made it</button>
+        <div className="grid grid-cols-3 gap-1 border-t border-stone-100 p-2 sm:grid-cols-6">
+          {STAGES.map((st) => (
+            <button key={st} disabled={busy} onClick={() => { setMenu(false); onStage(st) }}
+              className={`flex min-w-0 flex-col items-center rounded-lg border px-0.5 py-1.5 text-[11px] leading-tight ${
+                st === item.status ? 'border-pine-800 bg-pine-800 text-white' : 'border-stone-200 bg-white text-stone-700 active:bg-pine-50'}`}>
+              <span className="text-lg leading-none">{ITEM_STATUS[st].icon}</span>{ITEM_STATUS[st].label}
+            </button>
+          ))}
         </div>
       )}
     </li>

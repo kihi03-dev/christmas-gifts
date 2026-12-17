@@ -20,7 +20,7 @@ export async function addTodo(t: { season_id: string; title: string; slot_id?: s
   ok(await supabase.from('todos').insert({ ...t, title: t.title.trim() }))
 }
 
-export async function updateTodo(id: string, patch: Partial<Pick<Todo, 'title' | 'due_date' | 'done'>>) {
+export async function updateTodo(id: string, patch: Partial<Pick<Todo, 'title' | 'due_date' | 'done' | 'slot_id' | 'item_id'>>) {
   const extra = patch.done === undefined ? {} : { done_at: patch.done ? new Date().toISOString() : null }
   ok(await supabase.from('todos').update({ ...patch, ...extra }).eq('id', id))
 }

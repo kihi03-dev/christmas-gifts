@@ -1,21 +1,25 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { daysUntil } from '../lib/manager'
 import { useSeason } from '../lib/season'
 import { addTodo, byDue, deleteTodo, updateTodo, type Todo } from '../lib/todos'
+import type { Slot } from '../lib/types'
 import { fmtDate } from './ItemSheet'
+import Sheet from './Sheet'
 
 /**
- * A checklist of to-dos. slotId = attach new ones to that gift slot; null = general to-dos.
- * describe() can add a line under each to-do (e.g. which slot it belongs to, on the To do tab).
+ * A checklist of to-dos. slotId = this list belongs to one gift slot (new to-dos attach to it);
+ * null = the To do tab: general to-dos, each of which can be linked to a gift.
  */
-export default function TodoList({ todos, slotId, describe, emptyText, allowAdd = true }: {
-  todos: Todo[]; slotId: string | null; describe?: (t: Todo) => ReactNode; emptyText?: string; allowAdd?: boolean
-}) {
+export default function TodoList({ todos, slotId, emptyText }: { todos: Todo[]; slotId: string | null; emptyText?: string }) {
   const { active, reload } = useSeason()
   const [title, setTitle] = useState('')
   const [due, setDue] = useState('')
+  const [newSlot, setNewSlot] = useState<string | null>(null)
+  const [picking, setPicking] = useState<Todo | 'new' | null>(null)
   const [showDone, setShowDone] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const slotLabel = useSlotLabel()
 
   const openList = todos.filter((t) => !t.done).sort(byDue)
   const doneList = todos.filter((t) => t.done)
@@ -25,46 +29,58 @@ export default function TodoList({ todos, slotId, describe, emptyText, allowAdd 
   }
   const add = () => {
     if (!title.trim() || !active) return
-    act(async () => { await addTodo({ season_id: active.id, slot_id: slotId, title, due_date: due || null }); setTitle(''); setDue('') })
+    act(async () => {
+      await addTodo({ season_id: active.id, slot_id: slotId ?? newSlot, title, due_date: due || null })
+      setTitle(''); setDue(''); setNewSlot(null)
+    })
   }
+  const moveTo = (t: Todo, slot: string | null) => act(() => updateTodo(t.id, { slot_id: slot, item_id: null }))
 
   const row = (t: Todo) => {
     const days = t.due_date ? daysUntil(t.due_date) : null
     return (
-      <li key={t.id} className="flex items-start gap-3 py-2">
+      <li key={t.id} className="flex items-start gap-2 py-2">
         <input type="checkbox" checked={t.done} aria-label={`Done: ${t.title}`} className="mt-0.5 h-5 w-5 shrink-0 accent-pine-800"
           onChange={() => act(() => updateTodo(t.id, { done: !t.done }))} />
         <div className="min-w-0 flex-1">
-          <button className={`text-left ${t.done ? 'text-stone-400 line-through' : ''}`} onClick={() => {
+          <button className={`break-words text-left ${t.done ? 'text-stone-400 line-through' : ''}`} onClick={() => {
             const next = prompt('Edit to-do', t.title)?.trim()
             if (next && next !== t.title) act(() => updateTodo(t.id, { title: next }))
           }}>{t.title}</button>
-          {describe && <div className="text-xs text-stone-500">{describe(t)}</div>}
+          <div className="flex flex-wrap items-center gap-x-3 text-xs">
+            <DateLink value={t.due_date} done={t.done} days={days} onChange={(d) => act(() => updateTodo(t.id, { due_date: d }))} />
+            <GiftTag todo={t} compact={slotId !== null} label={t.slot_id ? slotLabel(t.slot_id) : null}
+              onPick={() => setPicking(t)} onGeneral={() => moveTo(t, null)} />
+          </div>
         </div>
-        <label className={`shrink-0 text-xs ${days != null && days < 0 && !t.done ? 'font-semibold text-berry-600' : days != null && days <= 2 && !t.done ? 'text-amber-700' : 'text-stone-500'}`}>
-          {t.due_date ? `${days! < 0 && !t.done ? '⚠️ ' : ''}${fmtDate(t.due_date)}` : <span className="text-stone-300">+ date</span>}
-          <input type="date" className="sr-only" value={t.due_date ?? ''} onChange={(e) => act(() => updateTodo(t.id, { due_date: e.target.value || null }))}
-            onClick={(e) => (e.currentTarget as HTMLInputElement).showPicker?.()} />
-        </label>
-        <button aria-label="Delete to-do" className="shrink-0 px-1 text-stone-300 hover:text-berry-600"
-          onClick={() => confirm(`Delete "${t.title}"?`) && act(() => deleteTodo(t.id))}>×</button>
+        <button aria-label="Delete to-do" className="-my-1 shrink-0 px-2 py-1 text-lg leading-none text-stone-400 active:text-berry-600"
+          onClick={() => { if (confirm(`Delete "${t.title}"?`)) act(() => deleteTodo(t.id)) }}>×</button>
       </li>
     )
   }
 
   return (
-    <div className="rounded-xl border border-stone-200 bg-white px-4 py-2">
+    <div className="min-w-0 rounded-xl border border-stone-200 bg-white px-3 py-2">
       {openList.length === 0 && <p className="py-2 text-sm text-stone-400">{emptyText ?? 'Nothing to do yet.'}</p>}
       <ul className="divide-y divide-stone-100">{openList.map(row)}</ul>
-      {allowAdd && (
-        <div className="flex gap-2 border-t border-stone-100 py-2">
+
+      <div className="border-t border-stone-100 py-2">
+        <div className="flex gap-2">
           <input className="min-w-0 flex-1 rounded-lg border border-stone-300 px-3 py-2 text-sm" placeholder="Add a to-do…"
             value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
-          <input type="date" aria-label="Due date (optional)" className="w-32 shrink-0 rounded-lg border border-stone-300 px-2 text-sm"
-            value={due} onChange={(e) => setDue(e.target.value)} />
           <button className="shrink-0 rounded-lg bg-pine-800 px-3 text-sm font-medium text-white" onClick={add}>Add</button>
         </div>
-      )}
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 px-1 text-xs">
+          <DateLink value={due || null} done={false} days={due ? daysUntil(due) : null} onChange={(d) => setDue(d ?? '')} />
+          {slotId === null && (
+            <button type="button" className={newSlot ? 'text-pine-700' : 'text-stone-400'} onClick={() => setPicking('new')}>
+              🎁 {newSlot ? slotLabel(newSlot) : 'gift'}
+            </button>
+          )}
+          {slotId === null && newSlot && <button type="button" className="text-stone-400" onClick={() => setNewSlot(null)}>× general</button>}
+        </div>
+      </div>
+
       {doneList.length > 0 && (
         <>
           <button className="py-1 text-xs text-stone-500 underline" onClick={() => setShowDone(!showDone)}>
@@ -74,6 +90,86 @@ export default function TodoList({ todos, slotId, describe, emptyText, allowAdd 
         </>
       )}
       {err && <p className="pb-2 text-sm text-berry-600">{err}</p>}
+
+      {picking && (
+        <SlotChooser current={picking === 'new' ? newSlot : picking.slot_id} onClose={() => setPicking(null)}
+          onPick={(id) => { if (picking === 'new') setNewSlot(id); else moveTo(picking, id); setPicking(null) }} />
+      )}
     </div>
+  )
+}
+
+function useSlotLabel() {
+  const { ref, slots } = useSeason()
+  return (id: string) => {
+    const s = slots.find((x) => x.id === id)
+    return s ? `${ref?.people.get(s.recipient_id)?.name} · ${s.slot_name}` : 'Gift'
+  }
+}
+
+/** Small "+ date" link; tapping opens the phone's date picker. */
+function DateLink({ value, done, days, onChange }: { value: string | null; done: boolean; days: number | null; onChange: (d: string | null) => void }) {
+  const tone = days != null && days < 0 && !done ? 'font-semibold text-berry-600' : days != null && days <= 2 && !done ? 'text-amber-700' : value ? 'text-stone-500' : 'text-stone-400'
+  return (
+    <label className={`relative cursor-pointer ${tone}`}>
+      {value ? `${days! < 0 && !done ? '⚠️ ' : '📅 '}${fmtDate(value)}` : '+ date'}
+      <input type="date" className="absolute inset-0 h-full w-full opacity-0" value={value ?? ''}
+        onChange={(e) => onChange(e.target.value || null)}
+        onClick={(e) => (e.currentTarget as HTMLInputElement).showPicker?.()} />
+    </label>
+  )
+}
+
+/** Which gift a to-do belongs to. Linked: tap for Open / Change / Make general. Not linked: tap to pick one. */
+function GiftTag({ todo, label, compact, onPick, onGeneral }: {
+  todo: Todo; label: string | null; compact: boolean; onPick: () => void; onGeneral: () => void
+}) {
+  const navigate = useNavigate()
+  const [menu, setMenu] = useState(false)
+  if (!todo.slot_id) return <button type="button" className="text-stone-400" onClick={onPick}>🎁 gift</button>
+  const item = 'block w-full px-3 py-2 text-left text-sm active:bg-stone-100'
+  return (
+    <span className="relative">
+      <button type="button" className="text-pine-700" onClick={() => setMenu(!menu)}>🎁 {compact ? 'move…' : label}</button>
+      {menu && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setMenu(false)} />
+          <div className="absolute left-0 top-5 z-30 w-44 rounded-lg border border-stone-200 bg-white py-1 shadow-lg">
+            {!compact && <button className={item} onClick={() => navigate(`/slot/${todo.slot_id}`)}>Open gift</button>}
+            <button className={item} onClick={() => { setMenu(false); onPick() }}>Change gift…</button>
+            <button className={item} onClick={() => { setMenu(false); onGeneral() }}>Make general</button>
+          </div>
+        </>
+      )}
+    </span>
+  )
+}
+
+/** Pick one gift slot: type a name, tap the slot. */
+function SlotChooser({ current, onPick, onClose }: { current: string | null; onPick: (id: string) => void; onClose: () => void }) {
+  const { ref, slots } = useSeason()
+  const [q, setQ] = useState('')
+  const name = (s: Slot) => ref?.people.get(s.recipient_id)?.name ?? ''
+  const list = useMemo(() => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+    return slots
+      .filter((s) => words.every((w) => `${name(s)} ${s.slot_name} ${ref?.groups.get(s.group_id)?.name ?? ''}`.toLowerCase().includes(w)))
+      .sort((a, b) => (ref?.people.get(a.recipient_id)?.sort ?? 0) - (ref?.people.get(b.recipient_id)?.sort ?? 0))
+  }, [q, slots, ref])
+  return (
+    <Sheet title="Which gift is this for?" onClose={onClose}>
+      <input autoFocus className="mb-2 w-full rounded-lg border border-stone-300 px-3 py-2.5" placeholder="Type a name, e.g. Ezra"
+        value={q} onChange={(e) => setQ(e.target.value)} />
+      <ul className="divide-y divide-stone-100">
+        {list.map((s) => (
+          <li key={s.id}>
+            <button className={`w-full px-1 py-2.5 text-left ${s.id === current ? 'font-semibold text-pine-800' : ''}`} onClick={() => onPick(s.id)}>
+              {name(s)} · {s.slot_name} <span className="text-sm text-stone-400">{ref?.groups.get(s.group_id)?.name}</span>
+            </button>
+          </li>
+        ))}
+        {!list.length && <li className="py-3 text-sm text-stone-400">No match.</li>}
+      </ul>
+    </Sheet>
   )
 }

@@ -14,7 +14,6 @@ const input = 'w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 fo
 const btn = 'rounded-lg px-4 py-2.5 font-medium disabled:opacity-50'
 const primary = `${btn} bg-pine-800 text-white`
 const secondary = `${btn} border border-stone-300 bg-white`
-const extraChip = 'rounded-full border border-dashed border-stone-300 bg-white px-3 py-1.5 text-sm text-stone-600'
 
 export const STAGES: ItemStatus[] = ['idea', 'chosen', 'bought', 'ordered', 'arrived', 'wrapped']
 const SHORT: Record<ItemStatus, string> = { idea: 'Idea', chosen: 'Chosen', bought: 'Bought', ordered: 'Ordered', arrived: 'Arrived', wrapped: 'Wrapped' }
@@ -45,16 +44,14 @@ export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirs
     expected_arrival: item?.expected_arrival ?? '', hidden_location: item?.hidden_location ?? '',
   })
   const [stage, setStage] = useState<ItemStatus>(initialStage ?? item?.status ?? 'idea')
-  const [made, setMade] = useState(item?.status === 'bought' && item.purchase_route == null)
   const [storeIds, setStoreIds] = useState<string[]>(item?.store_ids ?? [])
   const [slotIds, setSlotIds] = useState<string[]>(item?.slot_ids ?? (slot ? [slot.id] : []))
   const [maybe, setMaybe] = useState<string[]>(item?.maybe_for ?? [])
   const [photo, setPhoto] = useState<File | null>(null)
   const [photoPreview, setPhotoPreview] = useState<string | null>(null)
   const [todo, setTodo] = useState({ title: '', due: '' })
-  const [open, setOpen] = useState({
-    link: !!item?.link, photo: !!item?.photo_path, notes: !!item?.notes, todo: false, more: false,
-  })
+  const [open, setOpen] = useState<Set<Section>>(new Set())
+  const toggle = (k: Section, on = !open.has(k)) => setOpen((o) => { const n = new Set(o); if (on) n.add(k); else n.delete(k); return n })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
@@ -97,11 +94,11 @@ export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirs
   }
 
   const route = (): PurchaseRoute | null =>
-    stage === 'ordered' ? 'online' : stage === 'bought' ? (made ? null : 'store') : stage === 'idea' || stage === 'chosen' ? null : item?.purchase_route ?? null
+    stage === 'ordered' ? 'online' : stage === 'bought' ? (item?.status === 'bought' ? item.purchase_route ?? 'store' : 'store') : stage === 'idea' || stage === 'chosen' ? null : item?.purchase_route ?? null
 
   function save() {
     if (stage !== 'idea' && !slotIds.length) {
-      setErr('Assign it to someone’s gift slot first (＋ More).'); setOpen({ ...open, more: true }); return
+      setErr('Pick whose gift this is first (＋ For).'); toggle('for', true); return
     }
     run(async () => {
       const id = item?.id ?? await createIdea(active!.id, slotIds, { title: f.title.trim() })
@@ -134,6 +131,36 @@ export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirs
   const title = isNew ? (forLabel ? `New · ${forLabel}` : 'New idea') : item.title
   const changed = isNew || stage !== was
   const unassigned = slotIds.length === 0
+  const slotName = (id: string) => { const x = slots.find((y) => y.id === id); return x ? `${ref?.people.get(x.recipient_id)?.name} · ${x.slot_name}` : '' }
+
+  function pickStage(s: ItemStatus) {
+    setStage(s)
+    if (needsHiding(s) && !f.hidden_location) toggle('hiding', true) // just got it: where did it go?
+  }
+
+  // The ＋ chips. "value" is a short preview shown on the chip when the section is closed.
+  const chips: { key: Section; label: string; value?: string | false; show: boolean }[] = [
+    { key: 'store', label: 'Store', value: storeIds.map((id) => ref?.stores.get(id)?.name).filter(Boolean).join(', '), show: stage !== 'idea' },
+    { key: 'price', label: 'Price', value: f.price && `$${f.price}${Number(f.quantity) > 1 ? ` ×${f.quantity}` : ''}`, show: true },
+    { key: 'hiding', label: 'Hiding Spot', value: f.hidden_location && `🤫 ${f.hidden_location}`, show: needsHiding(stage) },
+    { key: 'link', label: 'Link', value: f.link && '🔗 Link', show: true },
+    { key: 'photo', label: 'Photo', value: !!(photoPreview || photo) && '📷 Photo', show: true },
+    { key: 'notes', label: 'Notes', value: f.notes && '📝 Notes', show: true },
+    { key: 'todo', label: 'To-do', value: todo.title && '☑️ To-do', show: !unassigned },
+    { key: 'for', label: 'For', value: unassigned ? (maybe.length ? `Maybe ${maybe.map((p) => ref?.people.get(p)?.name).join(', ')}` : '')
+      : slotIds.length > 1 ? `👨‍👩‍👧‍👦 Shared ×${slotIds.length}` : isNew && slot ? '' : slotName(slotIds[0]), show: true },
+  ]
+  const shown = chips.filter((c) => c.show)
+
+  // One opened section, with its name as the toggle to close it again.
+  const section = (k: Section, body: ReactNode) => open.has(k) && shown.some((c) => c.key === k) && (
+    <div key={k} className="rounded-xl border border-stone-200 bg-white p-3">
+      <button type="button" className="mb-2 flex w-full items-center justify-between text-sm font-medium text-stone-600" onClick={() => toggle(k, false)}>
+        {chips.find((c) => c.key === k)!.label}<span className="text-stone-400">▴</span>
+      </button>
+      {body}
+    </div>
+  )
 
   return (
     <Sheet title={title} onClose={onClose}>
@@ -143,121 +170,105 @@ export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirs
         {/* Stage row */}
         <div className="grid grid-cols-6 gap-1" role="radiogroup" aria-label="Where's it at?">
           {STAGES.map((s) => (
-            <button key={s} type="button" role="radio" aria-checked={stage === s} onClick={() => setStage(s)}
-              className={`flex flex-col items-center rounded-lg border px-0.5 py-1.5 text-[11px] leading-tight ${
+            <button key={s} type="button" role="radio" aria-checked={stage === s} onClick={() => pickStage(s)}
+              className={`flex min-w-0 flex-col items-center rounded-lg border px-0.5 py-1.5 text-[11px] leading-tight ${
                 stage === s ? 'border-pine-800 bg-pine-800 text-white' : s === was && !isNew ? 'border-pine-600 bg-pine-50 text-pine-800' : 'border-stone-200 bg-white text-stone-600'}`}>
               <span className="text-lg leading-none">{ITEM_STATUS[s].icon}</span>{SHORT[s]}
             </button>
           ))}
         </div>
 
-        {unassigned && (
-          <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-            <p className="mb-2">💡 Not assigned to anyone’s slot yet.</p>
-            <SlotPicker slots={slots} value={slotIds} onChange={setSlotIds} allowEmpty />
-          </div>
-        )}
-
-        {/* What this stage needs */}
-        {stage !== 'idea' && (
-          <>
-            <Field label="Store" group><StorePicker value={storeIds} onChange={setStoreIds} /></Field>
-            <PriceQty f={f} set={set} />
-          </>
-        )}
-        {stage === 'bought' && (
-          <div className="grid grid-cols-2 gap-2 text-sm">
-            <button type="button" onClick={() => setMade(false)} className={`rounded-lg border px-3 py-2 ${!made ? 'border-pine-800 bg-pine-50 font-medium' : 'border-stone-300 bg-white'}`}>🛍️ Bought it</button>
-            <button type="button" onClick={() => setMade(true)} className={`rounded-lg border px-3 py-2 ${made ? 'border-pine-800 bg-pine-50 font-medium' : 'border-stone-300 bg-white'}`}>🛠️ Made it / have it</button>
-          </div>
-        )}
+        {/* Ordered: the arrival date drives the "did it arrive?" check-ins, so it's always shown. */}
         {stage === 'ordered' && (
-          <Field label="Arrives (optional: no “did it arrive?” questions until then)">
+          <Field label="Arrives (optional)">
             <input type="date" className={input} value={f.expected_arrival} onChange={set('expected_arrival')} />
           </Field>
         )}
-        {needsHiding(stage) && (
-          <Field label="Where it’s hidden" group>
-            <HidingPicker value={f.hidden_location} onPick={(name) => setF({ ...f, hidden_location: name })} />
-          </Field>
-        )}
 
-        {/* Extras, opened on demand */}
-        {open.link && (
-          <Field label="Link" group>
-            <div className="flex gap-2">
-              <input className={input} type="url" inputMode="url" value={f.link} onChange={set('link')} placeholder="https://…" autoFocus={!item?.link} />
-              {f.link && <a href={f.link} target="_blank" rel="noreferrer" className={`${secondary} shrink-0`}>Open</a>}
-            </div>
-          </Field>
-        )}
-        {open.photo && (
-          <Field label="Photo" group>
-            {photoPreview && <img src={photoPreview} alt="" className="mb-2 max-h-48 rounded-lg object-contain" />}
-            {!readOnly && (
-              <div className="flex flex-wrap gap-2">
-                {/* capture="environment" opens the back camera directly on phones; computers fall back to a file picker. */}
-                <label className={`${secondary} inline-block cursor-pointer`}>
-                  📷 Take photo
-                  <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
-                </label>
-                <label className={`${secondary} inline-block cursor-pointer`}>
-                  🖼️ Gallery
-                  <input type="file" accept="image/*" className="hidden" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
-                </label>
-              </div>
-            )}
-          </Field>
-        )}
-        {open.notes && <Field label="Notes"><textarea className={input} rows={2} value={f.notes} onChange={set('notes')} autoFocus={!item?.notes} /></Field>}
-        {open.todo && (
-          <Field label="To-do for this gift" group>
-            <div className="flex gap-2">
-              <input className={input} placeholder="e.g. Ask Carlie for help" value={todo.title} onChange={(e) => setTodo({ ...todo, title: e.target.value })} autoFocus />
-              <input type="date" aria-label="Due (optional)" className="w-36 shrink-0 rounded-lg border border-stone-300 bg-white px-2" value={todo.due} onChange={(e) => setTodo({ ...todo, due: e.target.value })} />
-            </div>
-            <p className="mt-1 text-xs text-stone-500">Added when you save. More to-dos can go on the slot’s To do list.</p>
-          </Field>
-        )}
-        {open.more && (
-          <div className="space-y-4 rounded-xl border border-stone-200 bg-white p-3">
-            {stage === 'idea' && <Field label="Maybe for" group><MaybeFor value={maybe} onChange={setMaybe} /></Field>}
-            {stage === 'idea' && <Field label="Quantity"><input className={input} type="number" min="1" value={f.quantity} onChange={set('quantity')} /></Field>}
-            {!unassigned && (
-              <Field group label={slotIds.length > 1 ? `For ${slotIds.length} slots (shared)` : 'For'}>
-                <SlotPicker slots={slots} value={slotIds} onChange={setSlotIds} allowEmpty={stage === 'idea'} />
-                {!isNew && stage === 'idea' && (
-                  <button type="button" className="mt-2 text-sm text-stone-500 underline" onClick={() => setSlotIds([])}>
-                    Not sure yet: send back to the Ideas inbox
-                  </button>
-                )}
-              </Field>
-            )}
-            {!isNew && !readOnly && <button type="button" className="text-sm text-berry-600 underline" onClick={remove}>Delete this gift</button>}
-          </div>
-        )}
-
+        {/* ＋ chips: tap to open a section, tap again (or its name) to close it */}
         {!readOnly && (
           <div className="flex flex-wrap gap-2">
-            {!open.link && <button type="button" className={extraChip} onClick={() => setOpen({ ...open, link: true })}>＋ Link</button>}
-            {!open.photo && <button type="button" className={extraChip} onClick={() => setOpen({ ...open, photo: true })}>＋ Photo</button>}
-            {!open.notes && <button type="button" className={extraChip} onClick={() => setOpen({ ...open, notes: true })}>＋ Notes</button>}
-            {!open.todo && !unassigned && <button type="button" className={extraChip} onClick={() => setOpen({ ...open, todo: true })}>＋ To-do</button>}
-            {!open.more && <button type="button" className={extraChip} onClick={() => setOpen({ ...open, more: true })}>＋ More</button>}
+            {shown.map((c) => {
+              const on = open.has(c.key)
+              return (
+                <button key={c.key} type="button" onClick={() => toggle(c.key)}
+                  className={`max-w-full truncate rounded-full border px-3 py-1.5 text-sm ${
+                    on ? 'border-pine-800 bg-pine-800 text-white' : c.value ? 'border-pine-600 bg-pine-50 text-pine-800' : 'border-dashed border-stone-300 bg-white text-stone-600'}`}>
+                  {c.value && !on ? c.value : `${on ? '−' : '＋'} ${c.label}`}
+                </button>
+              )
+            })}
           </div>
         )}
-        {photo && <p className="text-xs text-amber-700">New photo picked. It’s kept when you save.</p>}
+
+        {section('store', <StorePicker value={storeIds} onChange={setStoreIds} />)}
+        {section('price', <PriceQty f={f} set={set} />)}
+        {section('hiding', <HidingPicker value={f.hidden_location} onPick={(name) => setF({ ...f, hidden_location: name })} />)}
+        {section('link', (
+          <div className="flex gap-2">
+            <input className={input} type="url" inputMode="url" value={f.link} onChange={set('link')} placeholder="https://…" autoFocus={!f.link} />
+            {f.link && <a href={f.link} target="_blank" rel="noreferrer" className={`${secondary} shrink-0`}>Open</a>}
+          </div>
+        ))}
+        {section('photo', (
+          <>
+            {photoPreview && <img src={photoPreview} alt="" className="mb-2 max-h-48 rounded-lg object-contain" />}
+            <div className="flex flex-wrap gap-2">
+              {/* capture="environment" opens the back camera directly on phones; computers fall back to a file picker. */}
+              <label className={`${secondary} inline-block cursor-pointer`}>
+                📷 Take photo
+                <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
+              </label>
+              <label className={`${secondary} inline-block cursor-pointer`}>
+                🖼️ Gallery
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
+              </label>
+            </div>
+            {photo && <p className="mt-1 text-xs text-amber-700">New photo picked. It’s kept when you save.</p>}
+          </>
+        ))}
+        {section('notes', <textarea className={input} rows={3} value={f.notes} onChange={set('notes')} autoFocus={!f.notes} />)}
+        {section('todo', (
+          <>
+            <input className={input} placeholder="e.g. Ask Carlie for help" value={todo.title} onChange={(e) => setTodo({ ...todo, title: e.target.value })} autoFocus />
+            <label className="mt-2 flex items-center gap-2 text-sm text-stone-600">
+              Due (optional)
+              <input type="date" className="rounded-lg border border-stone-300 bg-white px-2 py-1" value={todo.due} onChange={(e) => setTodo({ ...todo, due: e.target.value })} />
+            </label>
+            <p className="mt-1 text-xs text-stone-500">Added to this slot’s To do list when you save.</p>
+          </>
+        ))}
+        {section('for', (
+          <div className="space-y-3">
+            <div>
+              <p className="mb-1 text-xs text-stone-500">Whose gift is it? Tick several slots to share it.</p>
+              <SlotPicker slots={slots} value={slotIds} onChange={setSlotIds} allowEmpty={stage === 'idea'} />
+            </div>
+            {stage === 'idea' && unassigned && (
+              <div><p className="mb-1 text-xs text-stone-500">Maybe for (just a reminder)</p><MaybeFor value={maybe} onChange={setMaybe} /></div>
+            )}
+            {!isNew && stage === 'idea' && !unassigned && (
+              <button type="button" className="text-sm text-stone-500 underline" onClick={() => setSlotIds([])}>
+                Not sure yet: send back to the Ideas inbox
+              </button>
+            )}
+          </div>
+        ))}
+
         {err && <p className="text-sm text-berry-600">{err}</p>}
 
         {!readOnly && (
-          <button className={`${primary} w-full`} onClick={save}>
-            {changed ? `Save as ${SHORT[stage]}` : 'Save'}
-          </button>
+          <div className="flex gap-2">
+            <button className={`${primary} flex-1`} onClick={save}>{changed ? `Save as ${SHORT[stage]}` : 'Save'}</button>
+            {!isNew && <button type="button" className={`${btn} border border-berry-600 text-berry-600`} onClick={remove}>Delete</button>}
+          </div>
         )}
       </fieldset>
     </Sheet>
   )
 }
+
+type Section = 'store' | 'price' | 'hiding' | 'link' | 'photo' | 'notes' | 'todo' | 'for'
 
 // ------------------------------------------------------------------ helpers
 
