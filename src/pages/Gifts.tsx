@@ -110,7 +110,7 @@ export default function Gifts() {
       )}
 
       {/* Views */}
-      {!wide && phoneView === 'swipe' && <SwipePager groups={groups} resetKey={resetKey} render={cards} />}
+      {!wide && phoneView === 'swipe' && <SwipePager groups={groups} resetKey={resetKey} memoryKey={groupBy} render={cards} />}
       {!wide && phoneView === 'list' && <Stacked groups={groups} render={cards} />}
       {wide && wideView === 'board' && <Board groups={groups} render={cards} />}
       {wide && wideView === 'table' && <GiftTable groups={groups} />}

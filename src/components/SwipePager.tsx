@@ -1,17 +1,27 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Group } from '../lib/gifts'
 
-/** Phone view: one full-width page per group; swipe sideways (or tap arrows / chips) to move between groups. */
-export default function SwipePager({ groups, resetKey, render }: {
-  groups: Group[]; resetKey: string; render: (g: Group) => ReactNode
+/**
+ * Phone view: one full-width page per group; swipe sideways (or tap arrows / chips) to move between groups.
+ * Remembers the page you were on (by group, e.g. "Emily") per memoryKey, so Back returns you there.
+ */
+export default function SwipePager({ groups, resetKey, memoryKey, render }: {
+  groups: Group[]; resetKey: string; memoryKey: string; render: (g: Group) => ReactNode
 }) {
   const track = useRef<HTMLDivElement>(null)
   const top = useRef<HTMLDivElement>(null)
   const chips = useRef<HTMLDivElement>(null)
   const [idx, setIdx] = useState(0)
 
-  // New grouping or filters: back to the first page.
-  useEffect(() => { track.current?.scrollTo({ left: 0 }); setIdx(0) }, [resetKey])
+  const storeKey = `swipe.${memoryKey}`
+
+  // On arrival (or new grouping / filters): go back to the remembered page if it still exists, else the first.
+  useEffect(() => {
+    const saved = localStorage.getItem(storeKey)
+    const i = Math.max(0, groups.findIndex((g) => g.key === saved))
+    setIdx(i)
+    requestAnimationFrame(() => { const el = track.current; if (el) el.scrollTo({ left: i * el.clientWidth }) })
+  }, [resetKey])
 
   // Keep the active chip visible.
   useEffect(() => {
@@ -31,6 +41,7 @@ export default function SwipePager({ groups, resetKey, render }: {
     const n = Math.round(el.scrollLeft / el.clientWidth)
     if (n !== idx) {
       setIdx(n)
+      if (groups[n]) localStorage.setItem(storeKey, groups[n].key)
       // If we'd scrolled down a long page, start the next one at its top.
       const t = top.current
       if (t && t.getBoundingClientRect().top < 0) t.scrollIntoView({ block: 'start' })
