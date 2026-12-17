@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import ItemSheet, { fmtDate } from '../components/ItemSheet'
 import Page from '../components/Page'
-import { setSlotDone } from '../lib/mutations'
+import { setSlotDone, setSlotReady } from '../lib/mutations'
 import { photoUrl } from '../lib/photos'
 import { itemsFor, useSeason } from '../lib/season'
-import { ITEM_STATUS, SLOT_STATUS, slotStatus } from '../lib/status'
+import { allInHand, ITEM_STATUS, SLOT_STATUS, slotStatus } from '../lib/status'
 import type { Item } from '../lib/types'
 
 export default function SlotDetail() {
@@ -27,6 +27,15 @@ export default function SlotDetail() {
   const givers = slot.giver_ids.map((g) => ref.people.get(g)?.name).join(' & ')
   const group = ref.groups.get(slot.group_id)?.name
   const allWrapped = chosen.length > 0 && chosen.every((i) => i.status === 'wrapped')
+
+  const inHand = allInHand(mine)
+
+  async function toggleReady() {
+    setBusy(true)
+    try { await setSlotReady(slot!.id, !slot!.ready); await reload() }
+    catch (e) { alert((e as Error).message.includes('ready') ? 'Run the latest SQL script (0006) in Supabase first.' : (e as Error).message) }
+    finally { setBusy(false) }
+  }
 
   async function toggleDone() {
     if (!slot!.done && !allWrapped &&
@@ -65,13 +74,20 @@ export default function SlotDetail() {
         </section>
       </div>
 
-      <div className="mt-8 border-t border-stone-200 pt-5">
+      <div className="mt-8 flex flex-col gap-2 border-t border-stone-200 pt-5 md:flex-row">
+        {!slot.done && (
+          <button disabled={busy} onClick={toggleReady}
+            className={`w-full rounded-xl py-3 font-medium md:w-auto md:px-6 ${slot.ready ? 'border border-stone-300 bg-white' : inHand ? 'bg-pine-800 text-white' : 'border border-pine-800 text-pine-800'}`}>
+            {slot.ready ? 'Undo: not ready to wrap' : '🎀 Ready to wrap'}
+          </button>
+        )}
         <button disabled={busy} onClick={toggleDone}
           className={`w-full rounded-xl py-3 font-medium md:w-auto md:px-6 ${slot.done ? 'border border-stone-300 bg-white' : allWrapped ? 'bg-pine-800 text-white' : 'border border-pine-800 text-pine-800'}`}>
           {slot.done ? 'Undo: mark not done' : '✅ Mark slot done'}
         </button>
-        {allWrapped && !slot.done && <p className="mt-2 text-sm text-pine-700">Everything here is wrapped. Ready to mark done?</p>}
       </div>
+      {!slot.ready && !slot.done && inHand && !allWrapped && <p className="mt-2 text-sm text-pine-700">Everything chosen is bought. Ready to wrap?</p>}
+      {allWrapped && !slot.done && <p className="mt-2 text-sm text-pine-700">Everything here is wrapped. Ready to mark done?</p>}
 
       {editing && (
         <ItemSheet item={editing === 'new' ? null : editing} slot={slot} onClose={() => setEditing(null)} />

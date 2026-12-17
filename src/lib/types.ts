@@ -16,6 +16,7 @@ export interface Season {
 export interface Slot {
   id: string; season_id: string; group_id: string; recipient_id: string
   slot_name: string; due_date: string | null; done: boolean; done_at: string | null; sort: number
+  ready: boolean
   giver_ids: string[]
 }
 

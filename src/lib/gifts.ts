@@ -11,7 +11,7 @@ export const QUICK: Record<Quick, { label: string; test: (s: Slot, items: Item[]
   decide:  { label: '💡 Needs a decision', test: (_s, _i, st) => st === 'empty' || st === 'brainstorming' },
   buy:     { label: '🛒 To buy',           test: (_s, i) => i.some((x) => x.status === 'chosen') },
   arrive:  { label: '📦 Waiting delivery', test: (_s, i) => i.some((x) => x.status === 'ordered') },
-  wrap:    { label: '🎁 To wrap',          test: (_s, i) => i.some((x) => x.status === 'bought' || x.status === 'arrived') },
+  wrap:    { label: '🎀 Ready to wrap',    test: (_s, _i, st) => st === 'ready' },
   notdone: { label: '⏳ Not done',          test: (s) => !s.done },
 }
 

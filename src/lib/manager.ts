@@ -53,7 +53,7 @@ export function briefing(season: Season, slots: Slot[], items: Item[], deadlines
   for (const d of [...deadlines].sort((a, b) => a.due_date.localeCompare(b.due_date))) {
     const days = daysUntil(d.due_date)
     if (days > 14 || days < -3) continue
-    const unfinished = open.filter((s) => s.group_id === d.group_id && slotStatus(s, itemsOf(s)) !== 'ready')
+    const unfinished = open.filter((s) => s.group_id === d.group_id && slotStatus(s, itemsOf(s)) !== 'wrapped')
     if (!unfinished.length) continue
     const name = d.label || ref.groups.get(d.group_id)?.name
     lines.push({

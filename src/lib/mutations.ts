@@ -30,6 +30,15 @@ export async function updateItem(id: string, fields: ItemFields) {
 
 export async function setItemStatus(id: string, status: ItemStatus, extra: ItemFields = {}) {
   await updateItem(id, { ...extra, status })
+  if (status === 'chosen') await unreadySlotsOf(id)
+}
+
+/** Choosing something new means there's more to buy: its slots drop from Ready back to In progress. */
+async function unreadySlotsOf(itemId: string) {
+  const { data } = await supabase.from('item_slots').select('slot_id').eq('item_id', itemId)
+  const ids = (data ?? []).map((r: { slot_id: string }) => r.slot_id)
+  // Ignore errors (e.g. before the "ready" column exists).
+  if (ids.length) await supabase.from('slots').update({ ready: false, ready_at: null }).in('id', ids).eq('done', false)
 }
 
 export async function setItemStores(itemId: string, storeIds: string[]) {
@@ -53,8 +62,17 @@ export async function deleteItem(item: Item) {
   }
 }
 
+/** Marking Done also marks Ready (so the Ready bar is never behind the Done bar). */
 export async function setSlotDone(slotId: string, done: boolean) {
-  ok(await supabase.from('slots').update({ done, done_at: done ? new Date().toISOString() : null }).eq('id', slotId))
+  const now = new Date().toISOString()
+  const res = await supabase.from('slots').update(done ? { done, done_at: now, ready: true } : { done, done_at: null }).eq('id', slotId)
+  // Before the "ready" column exists, still let Done work.
+  if (res.error && /ready/.test(res.error.message)) ok(await supabase.from('slots').update({ done, done_at: done ? now : null }).eq('id', slotId))
+  else ok(res)
+}
+
+export async function setSlotReady(slotId: string, ready: boolean) {
+  ok(await supabase.from('slots').update({ ready, ready_at: ready ? new Date().toISOString() : null }).eq('id', slotId))
 }
 
 export async function addStore(name: string) {

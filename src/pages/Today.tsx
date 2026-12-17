@@ -7,10 +7,10 @@ import { useStored } from '../lib/hooks'
 import {
   addDays, briefing, daysUntil, fmtDay, inDays, milestones, spending, todayStr, type Line, type Tone,
 } from '../lib/manager'
-import { loadSnoozes, recordCheckin, setItemStatus, setSlotDone, updateItem } from '../lib/mutations'
+import { loadSnoozes, recordCheckin, setItemStatus, setSlotDone, setSlotReady, updateItem } from '../lib/mutations'
 import { itemsFor, useSeason } from '../lib/season'
 import { loadDeadlines } from '../lib/seasonEdit'
-import { slotStatus } from '../lib/status'
+import { allInHand, slotStatus } from '../lib/status'
 import type { Item, Slot } from '../lib/types'
 
 const TONE: Record<Tone, string> = {
@@ -55,7 +55,11 @@ export default function Today() {
     && (!i.expected_arrival || i.expected_arrival <= today)
     && !((snoozes.data?.get(i.id) ?? '') > today))
   // Check-in: slots where everything is wrapped but you haven't confirmed done.
-  const finished = slots.filter((s) => !s.done && slotStatus(s, itemsFor(s.id, items)) === 'ready' && slotSnooze[s.id] !== today)
+  const finished = slots.filter((s) => !s.done && slotStatus(s, itemsFor(s.id, items)) === 'wrapped' && slotSnooze[s.id] !== today)
+  // Check-in: everything chosen is in hand, but the slot isn't marked Ready to wrap yet.
+  const inHand = slots.filter((s) => !s.done && !s.ready && slotStatus(s, itemsFor(s.id, items)) === 'in_progress'
+    && allInHand(itemsFor(s.id, items)) && slotSnooze[`r${s.id}`] !== today)
+  const readyCount = slots.filter((s) => s.ready || s.done).length
 
   const run = async (fn: () => Promise<unknown>) => { setBusy(true); try { await fn(); await reload(); snoozes.reload() } finally { setBusy(false) } }
   const slotOf = (i: Item) => slots.find((s) => s.id === i.slot_ids[0])!
@@ -72,10 +76,8 @@ export default function Today() {
       <section className="-mt-2 mb-5 rounded-2xl bg-pine-800 p-5 text-white">
         <div className="text-4xl font-bold tabular-nums">{xmas > 0 ? xmas : xmas === 0 ? '🎄' : '—'}</div>
         <div className="text-pine-100">{xmas > 1 ? 'days until Christmas' : xmas === 1 ? 'day until Christmas' : xmas === 0 ? 'Merry Christmas!' : `Christmas ${active.year} has passed`}</div>
-        <div className="mt-4 h-2 overflow-hidden rounded-full bg-white/20">
-          <div className="h-full rounded-full bg-white" style={{ width: `${slots.length ? (done / slots.length) * 100 : 0}%` }} />
-        </div>
-        <div className="mt-1 text-sm text-pine-100">{done} of {slots.length} gift slots done</div>
+        <Bar label="Ready to wrap" n={readyCount} total={slots.length} />
+        <Bar label="Done" n={done} total={slots.length} />
         {upcoming.length > 0 && (
           <ul className="mt-3 flex flex-wrap gap-2 text-xs">
             {upcoming.map((m) => (
@@ -88,7 +90,7 @@ export default function Today() {
       <div className="grid gap-6 md:grid-cols-2">
         <div className="space-y-6">
           {/* Check-ins */}
-          {(arrivals.length > 0 || finished.length > 0) && (
+          {(arrivals.length > 0 || finished.length > 0 || inHand.length > 0) && (
             <section>
               <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-stone-500">Quick questions</h2>
               <ul className="space-y-2">
@@ -112,6 +114,15 @@ export default function Today() {
                             await recordCheckin(i.id, 'not_yet', e.target.value)
                           })} />
                       </label>
+                    </div>
+                  </li>
+                ))}
+                {inHand.map((s) => (
+                  <li key={`r${s.id}`} className="rounded-xl border border-sky-200 bg-sky-50 p-4">
+                    <p className="font-medium">🎀 Everything for <b>{ref.people.get(s.recipient_id)?.name} · {s.slot_name}</b> is bought. Ready to wrap?</p>
+                    <div className="mt-3 flex gap-2">
+                      <button disabled={busy} className="rounded-lg bg-pine-800 px-4 py-2 font-medium text-white" onClick={() => run(() => setSlotReady(s.id, true))}>✓ Ready to wrap</button>
+                      <button className="rounded-lg border border-stone-300 bg-white px-4 py-2" onClick={() => setSlotSnooze({ ...slotSnooze, [`r${s.id}`]: today })}>Not yet</button>
                     </div>
                   </li>
                 ))}
@@ -161,6 +172,17 @@ export default function Today() {
 
       {hiding && <ItemSheet item={hiding.item} slot={hiding.slot} askHiddenFirst onClose={() => setHiding(null)} />}
     </Page>
+  )
+}
+
+function Bar({ label, n, total }: { label: string; n: number; total: number }) {
+  return (
+    <div className="mt-3">
+      <div className="flex justify-between text-sm text-pine-100"><span>{label}</span><span className="tabular-nums">{n} of {total}</span></div>
+      <div className="mt-1 h-2 overflow-hidden rounded-full bg-white/20">
+        <div className="h-full rounded-full bg-white" style={{ width: `${total ? (n / total) * 100 : 0}%` }} />
+      </div>
+    </div>
   )
 }
 
