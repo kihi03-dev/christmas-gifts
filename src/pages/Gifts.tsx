@@ -61,7 +61,7 @@ export default function Gifts() {
     <div className="grid gap-3">
       {g.rows.map((r) => (
         <Link key={r.slot.id} to={`/slot/${r.slot.id}`} className="block transition active:scale-[.99]">
-          <SlotCard slot={r.slot} items={r.items} ref_={ref} todos={r.todos} />
+          <SlotCard slot={r.slot} items={r.items} ref_={ref} todos={r.todos} editable />
         </Link>
       ))}
     </div>

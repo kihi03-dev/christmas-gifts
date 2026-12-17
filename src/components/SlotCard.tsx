@@ -1,11 +1,20 @@
-import { ITEM_STATUS, SLOT_STATUS, slotStatus } from '../lib/status'
+import { useState, type SyntheticEvent } from 'react'
+import { setSlotDone, setSlotReady } from '../lib/mutations'
+import { useSeason } from '../lib/season'
+import { ITEM_STATUS, SLOT_STATUS, slotStatus, type SlotStatus } from '../lib/status'
 import type { Item, Reference, Slot } from '../lib/types'
 
 /** Compact card for one gift slot: who it's for, the slot name, givers and items. */
-export default function SlotCard({ slot, items, ref_, todos = 0 }: { slot: Slot; items: Item[]; ref_: Reference; todos?: number }) {
+export default function SlotCard({ slot, items, ref_, todos = 0, editable = false }: {
+  slot: Slot; items: Item[]; ref_: Reference; todos?: number
+  /** Show the stage as a ▾ button to change Ready / Done right from the overview. */
+  editable?: boolean
+}) {
+  const [menu, setMenu] = useState(false)
   const recipient = ref_.people.get(slot.recipient_id)?.name ?? '?'
   const givers = slot.giver_ids.map((id) => ref_.people.get(id)?.name).filter(Boolean).join(' & ')
-  const status = SLOT_STATUS[slotStatus(slot, items)]
+  const current = slotStatus(slot, items)
+  const status = SLOT_STATUS[current]
   const chosen = items.filter((i) => i.status !== 'idea')
   const ideas = items.filter((i) => i.status === 'idea')
 
@@ -17,10 +26,16 @@ export default function SlotCard({ slot, items, ref_, todos = 0 }: { slot: Slot;
           {givers && <p className="text-xs text-stone-500">from {givers}</p>}
         </div>
         <span className="shrink-0 text-right text-xs">
-          <span className={`font-medium ${status.cls}`}>{status.icon} {status.label}</span>
+          {editable
+            ? <button onClick={(e) => { stop(e); setMenu(!menu) }} aria-expanded={menu}
+                className={`rounded-lg border px-2 py-1 font-medium ${menu ? 'border-pine-800 bg-pine-50' : 'border-stone-200 bg-stone-50'} ${status.cls}`}>
+                {status.icon} {status.label} <span className="text-stone-400">▾</span>
+              </button>
+            : <span className={`font-medium ${status.cls}`}>{status.icon} {status.label}</span>}
           {todos > 0 && <span className="block text-stone-500">☐ {todos} to-do{todos === 1 ? '' : 's'}</span>}
         </span>
       </header>
+      {menu && <StageMenu slot={slot} items={items} current={current} onDone={() => setMenu(false)} />}
 
       {chosen.length > 0 && (
         <ul className="mt-3 space-y-1.5">
@@ -48,5 +63,53 @@ function ItemRow({ item, ref_ }: { item: Item; ref_: Reference }) {
       </span>
       <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs ${s.cls}`}>{s.icon} {s.label}</span>
     </li>
+  )
+}
+
+/** The card sits inside a link to the slot: keep taps on the stage controls from opening it. */
+const stop = (e: SyntheticEvent) => { e.preventDefault(); e.stopPropagation() }
+
+const ORDER: SlotStatus[] = ['empty', 'brainstorming', 'in_progress', 'ready', 'wrapped', 'done']
+
+/**
+ * Slot stage picker. Ready and Done are yours to set; the others follow the gifts inside,
+ * so the only automatic one you can pick is the stage it falls back to (clearing Ready / Done).
+ */
+function StageMenu({ slot, items, current, onDone }: { slot: Slot; items: Item[]; current: SlotStatus; onDone: () => void }) {
+  const { reload } = useSeason()
+  const [busy, setBusy] = useState(false)
+  const auto = slotStatus({ ...slot, ready: false, done: false }, items)
+  const chosen = items.filter((i) => i.status !== 'idea')
+  const allWrapped = chosen.length > 0 && chosen.every((i) => i.status === 'wrapped')
+
+  const can = (st: SlotStatus) =>
+    st === 'done' || st === auto || (st === 'ready' && auto !== 'wrapped')
+
+  async function pick(st: SlotStatus) {
+    if (st === current) return onDone()
+    if (st === 'done' && !allWrapped &&
+      !confirm(chosen.length ? 'Not everything is wrapped yet. Mark this slot done anyway?' : 'Nothing is chosen yet. Mark this slot done anyway?')) return
+    setBusy(true)
+    try {
+      if (st === 'done') await setSlotDone(slot.id, true)                  // also marks it Ready
+      else if (st === 'ready') { if (slot.done) await setSlotDone(slot.id, false); else await setSlotReady(slot.id, true) }
+      else { if (slot.done) await setSlotDone(slot.id, false); if (slot.ready) await setSlotReady(slot.id, false) }
+      await reload(); onDone()
+    } catch (e) { alert((e as Error).message) } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="mt-3 border-t border-stone-100 pt-2" onClick={stop}>
+      <div className="grid grid-cols-3 gap-1 sm:grid-cols-6">
+        {ORDER.map((st) => (
+          <button key={st} disabled={busy || !can(st)} onClick={(e) => { stop(e); pick(st) }}
+            className={`flex min-w-0 flex-col items-center rounded-lg border px-0.5 py-1.5 text-[11px] leading-tight ${
+              st === current ? 'border-pine-800 bg-pine-800 text-white' : can(st) ? 'border-stone-300 bg-white text-stone-700 active:bg-pine-50' : 'border-stone-100 bg-stone-50 text-stone-300'}`}>
+            <span className={`text-lg leading-none ${can(st) || st === current ? '' : 'opacity-40'}`}>{SLOT_STATUS[st].icon}</span>{SLOT_STATUS[st].label}
+          </button>
+        ))}
+      </div>
+      <p className="mt-1.5 text-[11px] text-stone-400">Empty, Brainstorming, In progress and Wrapped follow the gifts inside.</p>
+    </div>
   )
 }
