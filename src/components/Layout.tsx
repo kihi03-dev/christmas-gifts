@@ -4,8 +4,9 @@ const tabs = [
   { to: '/', label: 'Today', icon: '☀️' },
   { to: '/gifts', label: 'Gifts', icon: '🎁' },
   { to: '/ideas', label: 'Ideas', icon: '💡' },
+  { to: '/todos', label: 'To do', icon: '☑️' },
   { to: '/shopping', label: 'Shopping', icon: '🛒' },
-  { to: '/setup', label: 'Setup', icon: '⚙️' },
+  { to: '/setup', label: 'Setup', icon: '⚙️', desktopOnly: true },
 ]
 
 /** Phone: content + bottom tab bar. Computer (md+): left sidebar + wide content. */
@@ -34,7 +35,7 @@ export default function Layout() {
       </main>
 
       <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-stone-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
-        {tabs.map((t) => (
+        {tabs.filter((t) => !t.desktopOnly).map((t) => (
           <NavLink key={t.to} to={t.to} end={t.to === '/'}
             className={({ isActive }) =>
               `flex flex-col items-center py-2 text-xs font-medium ${isActive ? 'text-pine-800' : 'text-stone-500'}`}>

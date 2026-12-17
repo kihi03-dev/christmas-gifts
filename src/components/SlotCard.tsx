@@ -2,7 +2,7 @@ import { ITEM_STATUS, SLOT_STATUS, slotStatus } from '../lib/status'
 import type { Item, Reference, Slot } from '../lib/types'
 
 /** Compact card for one gift slot: who it's for, the slot name, givers and items. */
-export default function SlotCard({ slot, items, ref_ }: { slot: Slot; items: Item[]; ref_: Reference }) {
+export default function SlotCard({ slot, items, ref_, todos = 0 }: { slot: Slot; items: Item[]; ref_: Reference; todos?: number }) {
   const recipient = ref_.people.get(slot.recipient_id)?.name ?? '?'
   const givers = slot.giver_ids.map((id) => ref_.people.get(id)?.name).filter(Boolean).join(' & ')
   const status = SLOT_STATUS[slotStatus(slot, items)]
@@ -16,7 +16,10 @@ export default function SlotCard({ slot, items, ref_ }: { slot: Slot; items: Ite
           <h3 className="font-semibold leading-tight">{recipient} · {slot.slot_name}</h3>
           {givers && <p className="text-xs text-stone-500">from {givers}</p>}
         </div>
-        <span className={`shrink-0 text-xs font-medium ${status.cls}`}>{status.icon} {status.label}</span>
+        <span className="shrink-0 text-right text-xs">
+          <span className={`font-medium ${status.cls}`}>{status.icon} {status.label}</span>
+          {todos > 0 && <span className="block text-stone-500">☐ {todos} to-do{todos === 1 ? '' : 's'}</span>}
+        </span>
       </header>
 
       {chosen.length > 0 && (

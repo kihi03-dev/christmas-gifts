@@ -41,7 +41,8 @@ export function milestones(season: Season, deadlines: Deadline[], ref: Reference
   return out.map((m) => ({ ...m, days: daysUntil(m.date) })).sort((a, b) => a.days - b.days)
 }
 
-export function briefing(season: Season, slots: Slot[], items: Item[], deadlines: Deadline[], ref: Reference): Line[] {
+export function briefing(season: Season, slots: Slot[], items: Item[], deadlines: Deadline[], ref: Reference,
+  todos: { done: boolean; due_date: string | null }[] = []): Line[] {
   const lines: Line[] = []
   const itemsOf = (s: Slot) => items.filter((i) => i.slot_ids.includes(s.id))
   const label = (s: Slot) => `${ref.people.get(s.recipient_id)?.name} · ${s.slot_name}`
@@ -134,7 +135,18 @@ export function briefing(season: Season, slots: Slot[], items: Item[], deadlines
       detail: 'Assign them to someone or let them go', to: '/ideas' })
   }
 
-  // 8. Everything finished.
+  // 8. Overdue to-dos (due today or earlier).
+  const today = todayStr()
+  const openDue = todos.filter((t) => !t.done && t.due_date)
+  const overdue = openDue.filter((t) => t.due_date! < today).length
+  const dueToday = openDue.filter((t) => t.due_date === today).length
+  if (overdue || dueToday) lines.push({
+    id: 'todos', tone: overdue ? 'urgent' : 'soon', icon: '☑️', to: '/todos',
+    text: overdue ? `${plural(overdue, 'to-do')} overdue` : `${plural(dueToday, 'to-do')} due today`,
+    detail: overdue && dueToday ? `plus ${dueToday} due today` : undefined,
+  })
+
+  // 9. Everything finished.
   if (slots.length && !open.length) lines.push({ id: 'done', tone: 'good', icon: '🎉', text: 'Every gift is done. Merry Christmas!' })
   else if (!lines.length) lines.push({ id: 'calm', tone: 'good', icon: '✨', text: 'Nothing needs you right now.' })
 

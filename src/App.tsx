@@ -13,6 +13,7 @@ import SeasonSettings from './pages/SeasonSettings'
 import Setup from './pages/Setup'
 import Shopping from './pages/Shopping'
 import Today from './pages/Today'
+import Todos from './pages/Todos'
 import SetupLists from './pages/SetupLists'
 import SetupPeople from './pages/SetupPeople'
 import SetupRecurring from './pages/SetupRecurring'
@@ -45,6 +46,7 @@ function Routed() {
           <Route path="gifts" element={<Gifts />} />
           <Route path="ideas" element={<Ideas />} />
           <Route path="slot/:id" element={<SlotDetail />} />
+          <Route path="todos" element={<Todos />} />
           <Route path="shopping" element={<Shopping />} />
           <Route path="setup" element={<Setup />} />
           <Route path="history" element={<History />} />

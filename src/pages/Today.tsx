@@ -21,7 +21,7 @@ const TONE: Record<Tone, string> = {
 }
 
 export default function Today() {
-  const { ref, active, slots, items, loading, error, reload } = useSeason()
+  const { ref, active, slots, items, todos, loading, error, reload } = useSeason()
   const navigate = useNavigate()
   const deadlines = useAsync(async () => (active ? loadDeadlines(active.id) : []), [active?.id])
   const orderedIds = items.filter((i) => i.status === 'ordered').map((i) => i.id).join(',')
@@ -47,7 +47,7 @@ export default function Today() {
   const xmas = daysUntil(`${active.year}-12-25`)
   const dl = deadlines.data ?? []
   const upcoming = milestones(active, dl, ref).filter((m) => m.days >= 0 && m.label !== 'Christmas').slice(0, 3)
-  const lines = briefing(active, slots, items, dl, ref)
+  const lines = briefing(active, slots, items, dl, ref, todos)
   const done = slots.filter((s) => s.done).length
 
   // Check-in: online orders that are due (or have no date) and weren't snoozed past today.

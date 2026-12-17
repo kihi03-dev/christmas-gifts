@@ -17,7 +17,7 @@ type PhoneView = 'swipe' | 'list'
 type WideView = 'board' | 'table'
 
 export default function Gifts() {
-  const { ref, active, slots, items, loading, error } = useSeason()
+  const { ref, active, slots, items, todos, loading, error } = useSeason()
   const wide = useMinWidth(768)
   const [groupBy, setGroupBy] = useStored<GroupBy>('gifts.groupBy', 'person')
   const [filters, setFilters] = useStored<Filters>('gifts.filters', NO_FILTERS)
@@ -37,7 +37,7 @@ export default function Gifts() {
 
   const groups = useMemo(() => {
     if (!ref) return []
-    return groupRows(applyFilters(buildRows(slots, items), filters, ref), groupBy, ref)
+    return groupRows(applyFilters(buildRows(slots, items, todos), filters, ref), groupBy, ref)
   }, [ref, slots, items, filters, groupBy])
 
   if (loading) return <Page title="Gifts"><p className="text-stone-400">Loading…</p></Page>
@@ -61,7 +61,7 @@ export default function Gifts() {
     <div className="grid gap-3">
       {g.rows.map((r) => (
         <Link key={r.slot.id} to={`/slot/${r.slot.id}`} className="block transition active:scale-[.99]">
-          <SlotCard slot={r.slot} items={r.items} ref_={ref} />
+          <SlotCard slot={r.slot} items={r.items} ref_={ref} todos={r.todos} />
         </Link>
       ))}
     </div>
