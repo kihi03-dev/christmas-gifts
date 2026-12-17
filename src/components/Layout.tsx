@@ -1,4 +1,5 @@
-import { NavLink, Outlet } from 'react-router-dom'
+import { useEffect, useRef } from 'react'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 
 const tabs = [
   { to: '/', label: 'Today', icon: '☀️' },
@@ -10,7 +11,33 @@ const tabs = [
 ]
 
 /** Phone: content + bottom tab bar. Computer (md+): left sidebar + wide content. */
+/** Tab pages remember how far down you'd scrolled; everything else (a slot, Setup pages) opens at the top. */
+const REMEMBER = ['/', '/gifts', '/ideas', '/todos', '/shopping']
+
 export default function Layout() {
+  const main = useRef<HTMLElement>(null)
+  const { pathname } = useLocation()
+  const remember = REMEMBER.includes(pathname)
+  const key = `scroll.${pathname}`
+
+  // Restore on arrival. Content can take a moment to reach full height, so retry for up to ~1s.
+  useEffect(() => {
+    const el = main.current
+    if (!el) return
+    const want = remember ? Number(localStorage.getItem(key)) || 0 : 0
+    let tries = 0, frame = 0
+    const step = () => {
+      el.scrollTop = want
+      if (Math.abs(el.scrollTop - want) > 2 && ++tries < 60) frame = requestAnimationFrame(step)
+    }
+    step()
+    const stop = () => cancelAnimationFrame(frame) // the user started scrolling: stop fighting them
+    el.addEventListener('touchstart', stop, { passive: true }); el.addEventListener('wheel', stop, { passive: true })
+    return () => { stop(); el.removeEventListener('touchstart', stop); el.removeEventListener('wheel', stop) }
+  }, [pathname])
+
+  const onScroll = () => { if (remember && main.current) localStorage.setItem(key, String(Math.round(main.current.scrollTop))) }
+
   return (
     <div className="h-full md:flex">
       <aside className="hidden md:flex md:w-56 md:flex-col md:border-r md:border-stone-200 md:bg-white">
@@ -30,7 +57,7 @@ export default function Layout() {
         </nav>
       </aside>
 
-      <main className="h-full overflow-y-auto pb-20 md:flex-1 md:pb-0">
+      <main ref={main} onScroll={onScroll} className="h-full overflow-y-auto pb-20 md:flex-1 md:pb-0">
         <Outlet />
       </main>
 

@@ -12,6 +12,7 @@ export default function SwipePager({ groups, resetKey, memoryKey, render }: {
   const top = useRef<HTMLDivElement>(null)
   const chips = useRef<HTMLDivElement>(null)
   const [idx, setIdx] = useState(0)
+  const restoring = useRef(false)
 
   const storeKey = `swipe.${memoryKey}`
 
@@ -20,6 +21,8 @@ export default function SwipePager({ groups, resetKey, memoryKey, render }: {
     const saved = localStorage.getItem(storeKey)
     const i = Math.max(0, groups.findIndex((g) => g.key === saved))
     setIdx(i)
+    restoring.current = true
+    setTimeout(() => { restoring.current = false }, 500)
     requestAnimationFrame(() => { const el = track.current; if (el) el.scrollTo({ left: i * el.clientWidth }) })
   }, [resetKey])
 
@@ -44,7 +47,7 @@ export default function SwipePager({ groups, resetKey, memoryKey, render }: {
       if (groups[n]) localStorage.setItem(storeKey, groups[n].key)
       // If we'd scrolled down a long page, start the next one at its top.
       const t = top.current
-      if (t && t.getBoundingClientRect().top < 0) t.scrollIntoView({ block: 'start' })
+      if (t && !restoring.current && t.getBoundingClientRect().top < 0) t.scrollIntoView({ block: 'start' })
     }
   }
 
