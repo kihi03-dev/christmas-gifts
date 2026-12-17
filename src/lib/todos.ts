@@ -16,17 +16,25 @@ export async function loadTodos(seasonId: string): Promise<Todo[]> {
   return error ? [] : (data as Todo[])
 }
 
-export async function addTodo(t: { season_id: string; title: string; slot_id?: string | null; item_id?: string | null; due_date?: string | null }) {
+export async function addTodo(t: { season_id: string; title: string; sort?: number; slot_id?: string | null; item_id?: string | null; due_date?: string | null }) {
   ok(await supabase.from('todos').insert({ ...t, title: t.title.trim() }))
 }
 
-export async function updateTodo(id: string, patch: Partial<Pick<Todo, 'title' | 'due_date' | 'done' | 'slot_id' | 'item_id'>>) {
+export async function updateTodo(id: string, patch: Partial<Pick<Todo, 'title' | 'due_date' | 'done' | 'slot_id' | 'item_id' | 'sort'>>) {
   const extra = patch.done === undefined ? {} : { done_at: patch.done ? new Date().toISOString() : null }
   ok(await supabase.from('todos').update({ ...patch, ...extra }).eq('id', id))
 }
 
 export async function deleteTodo(id: string) {
   ok(await supabase.from('todos').delete().eq('id', id))
+}
+
+/** Your dragged order first; ties (never dragged) fall back to soonest due. */
+export const byOrder = (a: Todo, b: Todo) => a.sort - b.sort || byDue(a, b)
+
+/** Save a new order: only rows whose position changed are written. */
+export async function saveOrder(ids: string[], todos: Todo[]) {
+  await Promise.all(ids.map((id, i) => todos.find((t) => t.id === id)?.sort === i ? null : updateTodo(id, { sort: i })))
 }
 
 /** Sort: overdue / soonest due first, then undated, oldest first. */

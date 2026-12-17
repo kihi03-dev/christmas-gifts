@@ -17,7 +17,7 @@ export default function Todos() {
         {open} open. Tap 🎁 to link a to-do to someone’s gift.
       </p>
       <div className="md:max-w-2xl">
-        <TodoList todos={todos} slotId={null} emptyText="Nothing to do. Nice!" />
+        <TodoList todos={todos} slotId={null} emptyText="Nothing to do. Nice!" sortable />
       </div>
     </Page>
   )

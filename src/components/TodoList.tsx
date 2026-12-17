@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { daysUntil } from '../lib/manager'
 import { useSeason } from '../lib/season'
-import { addTodo, byDue, deleteTodo, updateTodo, type Todo } from '../lib/todos'
+import { addTodo, byOrder, deleteTodo, saveOrder, updateTodo, type Todo } from '../lib/todos'
 import type { Slot } from '../lib/types'
 import { fmtDate } from './ItemSheet'
 import Sheet from './Sheet'
@@ -11,8 +11,12 @@ import Sheet from './Sheet'
  * A checklist of to-dos. slotId = this list belongs to one gift slot (new to-dos attach to it);
  * null = the To do tab: general to-dos, each of which can be linked to a gift.
  */
-export default function TodoList({ todos, slotId, emptyText }: { todos: Todo[]; slotId: string | null; emptyText?: string }) {
-  const { active, reload } = useSeason()
+export default function TodoList({ todos, slotId, emptyText, sortable = false }: {
+  todos: Todo[]; slotId: string | null; emptyText?: string
+  /** Show ⠿ handles to drag to-dos into your own order. */
+  sortable?: boolean
+}) {
+  const { active, reload, todos: allTodos } = useSeason()
   const [title, setTitle] = useState('')
   const [due, setDue] = useState('')
   const [newSlot, setNewSlot] = useState<string | null>(null)
@@ -21,7 +25,9 @@ export default function TodoList({ todos, slotId, emptyText }: { todos: Todo[]; 
   const [err, setErr] = useState<string | null>(null)
   const slotLabel = useSlotLabel()
 
-  const openList = todos.filter((t) => !t.done).sort(byDue)
+  const sorted = todos.filter((t) => !t.done).sort(byOrder)
+  const drag = useDrag(sorted, (ids) => saveOrder(ids, sorted).then(reload, (e: Error) => { setErr(e.message); throw e }))
+  const openList = drag.list
   const doneList = todos.filter((t) => t.done)
   const act = (fn: () => Promise<unknown>) => {
     setErr(null)
@@ -30,7 +36,7 @@ export default function TodoList({ todos, slotId, emptyText }: { todos: Todo[]; 
   const add = () => {
     if (!title.trim() || !active) return
     act(async () => {
-      await addTodo({ season_id: active.id, slot_id: slotId ?? newSlot, title, due_date: due || null })
+      await addTodo({ season_id: active.id, slot_id: slotId ?? newSlot, title, due_date: due || null, sort: Math.max(0, ...allTodos.map((t) => t.sort)) + 1 })
       setTitle(''); setDue(''); setNewSlot(null)
     })
   }
@@ -38,8 +44,14 @@ export default function TodoList({ todos, slotId, emptyText }: { todos: Todo[]; 
 
   const row = (t: Todo) => {
     const days = t.due_date ? daysUntil(t.due_date) : null
+    const handle = sortable && !t.done
     return (
-      <li key={t.id} className="flex items-start gap-2 py-2">
+      <li key={t.id} ref={handle ? drag.refFor(t.id) : undefined} style={handle ? drag.styleFor(t.id) : undefined}
+        className="flex items-start gap-2 bg-white py-2">
+        {handle && (
+          <span aria-label="Drag to reorder" onPointerDown={(e) => drag.start(e, t.id)}
+            className="-my-1 -ml-1 shrink-0 cursor-grab touch-none select-none px-1 py-1 text-lg leading-none text-stone-300 active:text-pine-700">⠿</span>
+        )}
         <input type="checkbox" checked={t.done} aria-label={`Done: ${t.title}`} className="mt-0.5 h-5 w-5 shrink-0 accent-pine-800"
           onChange={() => act(() => updateTodo(t.id, { done: !t.done }))} />
         <div className="min-w-0 flex-1">
@@ -172,4 +184,71 @@ function SlotChooser({ current, onPick, onClose }: { current: string | null; onP
       </ul>
     </Sheet>
   )
+}
+
+/**
+ * Drag to reorder with a finger or mouse (pointer events, no library). The dragged row follows
+ * the pointer; the rows it passes slide out of the way; dropping calls onDrop with the new id order.
+ */
+function useDrag(list: Todo[], onDrop: (ids: string[]) => Promise<unknown>) {
+  const els = useRef(new Map<string, HTMLElement>())
+  const [d, setD] = useState<{ id: string; from: number; to: number; dy: number; h: number } | null>(null)
+  const [pending, setPending] = useState<string[] | null>(null) // new order shown until the reload lands
+
+  const ids = list.map((t) => t.id)
+  const order = pending && pending.length === ids.length && pending.every((id) => ids.includes(id)) ? pending : ids
+  const key = ids.join()
+  useEffect(() => setPending(null), [key]) // the saved order (or any other change) has arrived
+  const shown = order.map((id) => list.find((t) => t.id === id)!)
+
+  function start(e: RPointerEvent, id: string) {
+    const row = els.current.get(id)
+    const scroller = row?.closest('main')
+    if (!row || !scroller) return
+    e.preventDefault()
+    const from = order.indexOf(id)
+    const rects = order.map((x) => els.current.get(x)!.getBoundingClientRect())
+    const startY = e.clientY, startScroll = scroller.scrollTop
+    const h = rects[from].height
+    const centers = rects.map((r) => r.top + r.height / 2)
+    let cur = { id, from, to: from, dy: 0, h }
+    setD(cur)
+
+    const move = (ev: PointerEvent) => {
+      if (ev.clientY < 90) scroller.scrollBy(0, -10)                          // near the edges: scroll along
+      else if (ev.clientY > window.innerHeight - 110) scroller.scrollBy(0, 10)
+      const dy = ev.clientY - startY + (scroller.scrollTop - startScroll)
+      const c = centers[from] + dy
+      let to = 0
+      centers.forEach((cc, i) => { if (i !== from && cc < c) to++ })
+      cur = { ...cur, dy, to }
+      setD(cur)
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      setD(null)
+      if (cur.to !== cur.from) {
+        const next = [...order]
+        next.splice(cur.to, 0, ...next.splice(cur.from, 1))
+        setPending(next)
+        onDrop(next).catch(() => setPending(null)) // didn't save: snap back
+      }
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+  }
+
+  const styleFor = (id: string): CSSProperties | undefined => {
+    if (!d) return undefined
+    const i = order.indexOf(id)
+    if (id === d.id) return { transform: `translateY(${d.dy}px)`, position: 'relative', zIndex: 10, boxShadow: '0 4px 14px rgba(0,0,0,.15)' }
+    const shift = d.from < d.to && i > d.from && i <= d.to ? -d.h : d.from > d.to && i >= d.to && i < d.from ? d.h : 0
+    return { transform: `translateY(${shift}px)`, transition: 'transform 150ms' }
+  }
+  const refFor = (id: string) => (el: HTMLElement | null) => { if (el) els.current.set(id, el); else els.current.delete(id) }
+
+  return { list: shown, start, styleFor, refFor }
 }
