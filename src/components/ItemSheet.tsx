@@ -5,7 +5,8 @@ import {
 import { photoUrl, removePhoto, uploadPhoto } from '../lib/photos'
 import { useSeason } from '../lib/season'
 import { ITEM_STATUS } from '../lib/status'
-import type { Item, ItemStatus, Slot } from '../lib/types'
+import { addTodo } from '../lib/todos'
+import type { Item, ItemStatus, PurchaseRoute, Slot } from '../lib/types'
 import Sheet from './Sheet'
 import { PersonChips } from './ui'
 
@@ -13,12 +14,29 @@ const input = 'w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 fo
 const btn = 'rounded-lg px-4 py-2.5 font-medium disabled:opacity-50'
 const primary = `${btn} bg-pine-800 text-white`
 const secondary = `${btn} border border-stone-300 bg-white`
+const extraChip = 'rounded-full border border-dashed border-stone-300 bg-white px-3 py-1.5 text-sm text-stone-600'
 
-/** slot = the slot it was opened from; null for the Ideas inbox (unassigned ideas). */
-type Props = { item: Item | null; slot: Slot | null; onClose: () => void; readOnly?: boolean; askHiddenFirst?: boolean }
+export const STAGES: ItemStatus[] = ['idea', 'chosen', 'bought', 'ordered', 'arrived', 'wrapped']
+const SHORT: Record<ItemStatus, string> = { idea: 'Idea', chosen: 'Chosen', bought: 'Bought', ordered: 'Ordered', arrived: 'Arrived', wrapped: 'Wrapped' }
+const needsHiding = (s: ItemStatus) => s === 'bought' || s === 'arrived' || s === 'wrapped'
 
-/** Add / edit one gift item and move it through Idea → Chosen → Bought|Ordered → Arrived → Wrapped. */
-export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirst }: Props) {
+type Props = {
+  item: Item | null
+  /** The slot it was opened from; null for the Ideas inbox (unassigned ideas). */
+  slot: Slot | null
+  onClose: () => void
+  readOnly?: boolean
+  /** Only ask "where did you hide it?" (after a one-tap Bought / Arrived). */
+  askHiddenFirst?: boolean
+  /** Stage to start on (new gifts from the slot's stage row, or one-tap Choose / Ordered). */
+  initialStage?: ItemStatus
+}
+
+/**
+ * Add / edit one gift. Tap any stage in the row, answer only what that stage needs, and
+ * one "Save as …" saves and closes. Link, photo, notes, to-do and more sit behind ＋ chips.
+ */
+export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirst, initialStage }: Props) {
   const { ref, slots, active, reload } = useSeason()
   const isNew = !item
   const [f, setF] = useState({
@@ -26,13 +44,17 @@ export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirs
     price: item?.price?.toString() ?? '', quantity: item?.quantity?.toString() ?? '1',
     expected_arrival: item?.expected_arrival ?? '', hidden_location: item?.hidden_location ?? '',
   })
+  const [stage, setStage] = useState<ItemStatus>(initialStage ?? item?.status ?? 'idea')
+  const [made, setMade] = useState(item?.status === 'bought' && item.purchase_route == null)
   const [storeIds, setStoreIds] = useState<string[]>(item?.store_ids ?? [])
   const [slotIds, setSlotIds] = useState<string[]>(item?.slot_ids ?? (slot ? [slot.id] : []))
   const [maybe, setMaybe] = useState<string[]>(item?.maybe_for ?? [])
   const [photo, setPhoto] = useState<File | null>(null)
   const [photoPreview, setPhotoPreview] = useState<string | null>(null)
-  const [panel, setPanel] = useState<'choose' | 'order' | null>(null)
-  const [askHidden, setAskHidden] = useState(!!askHiddenFirst)
+  const [todo, setTodo] = useState({ title: '', due: '' })
+  const [open, setOpen] = useState({
+    link: !!item?.link, photo: !!item?.photo_path, notes: !!item?.notes, todo: false, more: false,
+  })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
@@ -42,7 +64,7 @@ export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirs
   }, [photo, item?.photo_path])
 
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
-  const status: ItemStatus = item?.status ?? 'idea'
+  const was: ItemStatus = item?.status ?? 'idea'
 
   function fields(): ItemFields {
     return {
@@ -54,10 +76,10 @@ export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirs
     }
   }
 
-  async function run(fn: () => Promise<void>, close = false) {
-    if (!f.title.trim()) { setErr('Give it a title first'); return }
+  async function run(fn: () => Promise<void>) {
+    if (!f.title.trim()) { setErr('Give it a name first'); return }
     setBusy(true); setErr(null)
-    try { await fn(); await reload(); if (close) onClose() }
+    try { await fn(); await reload(); onClose() }
     catch (e) { setErr((e as Error).message) }
     finally { setBusy(false) }
   }
@@ -70,22 +92,25 @@ export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirs
     }
     await updateItem(id, { ...fields(), ...(photo_path ? { photo_path } : {}) })
     await setItemStores(id, storeIds)
-    const sameSlots = item && slotIds.length === item.slot_ids.length && slotIds.every((s) => item.slot_ids.includes(s))
+    const sameSlots = item && sameIds(slotIds, item.slot_ids)
     if (!sameSlots) await setItemSlots(id, slotIds)
   }
 
-  const save = () => run(async () => {
-    const id = item?.id ?? await createIdea(active!.id, slotIds, { title: f.title.trim() })
-    await saveCommon(id)
-  }, true)
+  const route = (): PurchaseRoute | null =>
+    stage === 'ordered' ? 'online' : stage === 'bought' ? (made ? null : 'store') : stage === 'idea' || stage === 'chosen' ? null : item?.purchase_route ?? null
 
-  const advance = (next: ItemStatus, extra: ItemFields = {}, thenAskHidden = false) => run(async () => {
-    await saveCommon(item!.id)
-    await setItemStatus(item!.id, next, extra)
-    setPanel(null)
-    if (thenAskHidden && !f.hidden_location.trim()) setAskHidden(true)
-    else onClose()
-  })
+  function save() {
+    if (stage !== 'idea' && !slotIds.length) {
+      setErr('Assign it to someone’s gift slot first (＋ More).'); setOpen({ ...open, more: true }); return
+    }
+    run(async () => {
+      const id = item?.id ?? await createIdea(active!.id, slotIds, { title: f.title.trim() })
+      await saveCommon(id)
+      if (stage !== was || route() !== (item?.purchase_route ?? null)) await setItemStatus(id, stage, { purchase_route: route() })
+      if (todo.title.trim() && slotIds.length)
+        await addTodo({ season_id: active!.id, title: todo.title, slot_id: slotIds[0], item_id: id, due_date: todo.due || null })
+    })
+  }
 
   const remove = () => {
     if (!item || !confirm(`Delete "${item.title}"?`)) return
@@ -93,128 +118,141 @@ export default function ItemSheet({ item, slot, onClose, readOnly, askHiddenFirs
     deleteItem(item).then(reload).then(onClose, (e) => { setErr(e.message); setBusy(false) })
   }
 
-  const title = isNew
-    ? (slot ? `New idea · ${ref?.people.get(slot.recipient_id)?.name} · ${slot.slot_name}` : 'New idea')
-    : item.title
+  // Quick question mode: just "where did you hide it?"
+  if (askHiddenFirst && item) {
+    return (
+      <Sheet title={`🤫 Where did you hide the ${item.title}?`} onClose={onClose}>
+        <HidingPicker value={f.hidden_location}
+          onPick={(name) => run(async () => { await updateItem(item.id, { hidden_location: name || null }) })} />
+        <button className="mt-4 text-sm text-stone-500 underline" onClick={onClose}>Skip for now</button>
+        {err && <p className="mt-2 text-sm text-berry-600">{err}</p>}
+      </Sheet>
+    )
+  }
+
+  const forLabel = slot ? `${ref?.people.get(slot.recipient_id)?.name} · ${slot.slot_name}` : null
+  const title = isNew ? (forLabel ? `New · ${forLabel}` : 'New idea') : item.title
+  const changed = isNew || stage !== was
+  const unassigned = slotIds.length === 0
 
   return (
     <Sheet title={title} onClose={onClose}>
       <fieldset disabled={busy || readOnly} className="space-y-4">
-        {!isNew && (
-          <div className="flex items-center justify-between gap-2">
-            <span className={`rounded-full border px-2.5 py-1 text-sm ${ITEM_STATUS[status].cls}`}>
-              {ITEM_STATUS[status].icon} {ITEM_STATUS[status].label}
-              {status === 'ordered' && item.expected_arrival && ` · due ${fmtDate(item.expected_arrival)}`}
-            </span>
-            {!readOnly && <StatusOverride status={status} onPick={(s) => advance(s)} />}
+        <input className={`${input} text-lg font-medium`} value={f.title} onChange={set('title')} placeholder="What is it?" autoFocus={isNew} />
+
+        {/* Stage row */}
+        <div className="grid grid-cols-6 gap-1" role="radiogroup" aria-label="Where's it at?">
+          {STAGES.map((s) => (
+            <button key={s} type="button" role="radio" aria-checked={stage === s} onClick={() => setStage(s)}
+              className={`flex flex-col items-center rounded-lg border px-0.5 py-1.5 text-[11px] leading-tight ${
+                stage === s ? 'border-pine-800 bg-pine-800 text-white' : s === was && !isNew ? 'border-pine-600 bg-pine-50 text-pine-800' : 'border-stone-200 bg-white text-stone-600'}`}>
+              <span className="text-lg leading-none">{ITEM_STATUS[s].icon}</span>{SHORT[s]}
+            </button>
+          ))}
+        </div>
+
+        {unassigned && (
+          <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+            <p className="mb-2">💡 Not assigned to anyone’s slot yet.</p>
+            <SlotPicker slots={slots} value={slotIds} onChange={setSlotIds} allowEmpty />
           </div>
         )}
 
-        {/* Next-step actions */}
-        {!isNew && !readOnly && !askHidden && (
-          <div className="grid gap-2">
-            {status === 'idea' && panel !== 'choose' && (slotIds.length
-              ? <button className={primary} onClick={() => setPanel('choose')}>🎯 Choose this gift</button>
-              : <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">💡 In your Ideas inbox. Assign it to a slot below to choose it.</p>)}
-            {status === 'chosen' && panel !== 'order' && (
-              <div className="grid grid-cols-2 gap-2">
-                <button className={primary} onClick={() => advance('bought', { purchase_route: 'store' }, true)}>🛍️ Bought in store</button>
-                <button className={primary} onClick={() => setPanel('order')}>📦 Ordered online</button>
-              </div>
-            )}
-            {status === 'ordered' && <button className={primary} onClick={() => advance('arrived', {}, true)}>📬 It arrived</button>}
-            {(status === 'bought' || status === 'arrived') && <button className={primary} onClick={() => advance('wrapped')}>🎁 Wrapped</button>}
-          </div>
-        )}
-
-        {panel === 'choose' && (
-          <Panel title="Where will you get it?">
-            <StorePicker value={storeIds} onChange={setStoreIds} />
-            <PriceQty f={f} set={set} />
-            <div className="flex gap-2">
-              <button className={primary} onClick={() => advance('chosen')}>Choose</button>
-              <button className={secondary} onClick={() => setPanel(null)}>Cancel</button>
-            </div>
-          </Panel>
-        )}
-        {panel === 'order' && (
-          <Panel title="When should it arrive?">
-            <input type="date" className={input} value={f.expected_arrival} onChange={set('expected_arrival')} />
-            <p className="text-xs text-stone-500">Optional. The app won't ask "did it arrive?" until this date.</p>
-            <div className="flex gap-2">
-              <button className={primary} onClick={() => advance('ordered', { purchase_route: 'online' })}>Ordered</button>
-              <button className={secondary} onClick={() => setPanel(null)}>Cancel</button>
-            </div>
-          </Panel>
-        )}
-        {askHidden && (
-          <Panel title="🤫 Where did you hide it?">
-            <HidingPicker value={f.hidden_location}
-              onPick={(name) => run(async () => { await updateItem(item!.id, { hidden_location: name || null }) }, true)} />
-            <button className="text-sm text-stone-500 underline" onClick={onClose}>Skip for now</button>
-          </Panel>
-        )}
-
-        {/* Details */}
-        <Field label="Gift"><input className={input} value={f.title} onChange={set('title')} placeholder="What is it?" autoFocus={isNew} /></Field>
-        <Field label="Link" group>
-          <div className="flex gap-2">
-            <input className={input} type="url" inputMode="url" value={f.link} onChange={set('link')} placeholder="https://…" />
-            {f.link && <a href={f.link} target="_blank" rel="noreferrer" className={`${secondary} shrink-0`}>Open</a>}
-          </div>
-        </Field>
-        <Field label="Photo" group>
-          {photoPreview && <img src={photoPreview} alt="" className="mb-2 max-h-56 rounded-lg object-contain" />}
-          {!readOnly && (
-            <div className="flex flex-wrap gap-2">
-              {/* capture="environment" opens the back camera directly on phones; computers fall back to a file picker. */}
-              <label className={`${secondary} inline-block cursor-pointer`}>
-                📷 Take photo
-                <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
-              </label>
-              <label className={`${secondary} inline-block cursor-pointer`}>
-                🖼️ {photoPreview ? 'Replace from gallery' : 'Choose from gallery'}
-                <input type="file" accept="image/*" className="hidden" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
-              </label>
-            </div>
-          )}
-          {photo && <p className="mt-1 text-xs text-amber-700">New photo picked. Tap {isNew ? 'Add idea' : 'Save changes'} below to keep it.</p>}
-        </Field>
-        <Field label="Notes"><textarea className={input} rows={2} value={f.notes} onChange={set('notes')} /></Field>
-
-        {status !== 'idea' && (
+        {/* What this stage needs */}
+        {stage !== 'idea' && (
           <>
-            <Field label="Stores" group><StorePicker value={storeIds} onChange={setStoreIds} /></Field>
+            <Field label="Store" group><StorePicker value={storeIds} onChange={setStoreIds} /></Field>
             <PriceQty f={f} set={set} />
           </>
         )}
-        {status === 'ordered' && <Field label="Expected arrival"><input type="date" className={input} value={f.expected_arrival} onChange={set('expected_arrival')} /></Field>}
-        {['bought', 'arrived', 'wrapped'].includes(status) && !askHidden && (
-          <Field label="Where it's hidden" group><HidingPicker value={f.hidden_location} onPick={(name) => setF({ ...f, hidden_location: name })} /></Field>
+        {stage === 'bought' && (
+          <div className="grid grid-cols-2 gap-2 text-sm">
+            <button type="button" onClick={() => setMade(false)} className={`rounded-lg border px-3 py-2 ${!made ? 'border-pine-800 bg-pine-50 font-medium' : 'border-stone-300 bg-white'}`}>🛍️ Bought it</button>
+            <button type="button" onClick={() => setMade(true)} className={`rounded-lg border px-3 py-2 ${made ? 'border-pine-800 bg-pine-50 font-medium' : 'border-stone-300 bg-white'}`}>🛠️ Made it / have it</button>
+          </div>
         )}
-
-        {status === 'idea' && (
-          <Field group label="Maybe for">
-            <MaybeFor value={maybe} onChange={setMaybe} />
+        {stage === 'ordered' && (
+          <Field label="Arrives (optional: no “did it arrive?” questions until then)">
+            <input type="date" className={input} value={f.expected_arrival} onChange={set('expected_arrival')} />
+          </Field>
+        )}
+        {needsHiding(stage) && (
+          <Field label="Where it’s hidden" group>
+            <HidingPicker value={f.hidden_location} onPick={(name) => setF({ ...f, hidden_location: name })} />
           </Field>
         )}
 
-        <Field group label={slotIds.length > 1 ? `For ${slotIds.length} slots (shared)` : 'For'}>
-          <SlotPicker slots={slots} value={slotIds} onChange={setSlotIds} allowEmpty={status === 'idea'} />
-          {!isNew && status === 'idea' && item.slot_ids.length > 0 && !readOnly && (
-            <button type="button" className="mt-2 text-sm text-stone-500 underline"
-              onClick={() => run(async () => { await updateItem(item.id, fields()); await setItemSlots(item.id, []) }, true)}>
-              Not sure yet: send back to the Ideas inbox
-            </button>
-          )}
-        </Field>
-
-        {err && <p className="text-sm text-berry-600">{err}</p>}
-        {!readOnly && (
-          <div className="flex items-center justify-between gap-2 pt-2">
-            <button className={primary} onClick={save}>{isNew ? 'Add idea' : 'Save changes'}</button>
-            {!isNew && <button className="text-sm text-berry-600 underline" onClick={remove}>Delete</button>}
+        {/* Extras, opened on demand */}
+        {open.link && (
+          <Field label="Link" group>
+            <div className="flex gap-2">
+              <input className={input} type="url" inputMode="url" value={f.link} onChange={set('link')} placeholder="https://…" autoFocus={!item?.link} />
+              {f.link && <a href={f.link} target="_blank" rel="noreferrer" className={`${secondary} shrink-0`}>Open</a>}
+            </div>
+          </Field>
+        )}
+        {open.photo && (
+          <Field label="Photo" group>
+            {photoPreview && <img src={photoPreview} alt="" className="mb-2 max-h-48 rounded-lg object-contain" />}
+            {!readOnly && (
+              <div className="flex flex-wrap gap-2">
+                {/* capture="environment" opens the back camera directly on phones; computers fall back to a file picker. */}
+                <label className={`${secondary} inline-block cursor-pointer`}>
+                  📷 Take photo
+                  <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
+                </label>
+                <label className={`${secondary} inline-block cursor-pointer`}>
+                  🖼️ Gallery
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
+                </label>
+              </div>
+            )}
+          </Field>
+        )}
+        {open.notes && <Field label="Notes"><textarea className={input} rows={2} value={f.notes} onChange={set('notes')} autoFocus={!item?.notes} /></Field>}
+        {open.todo && (
+          <Field label="To-do for this gift" group>
+            <div className="flex gap-2">
+              <input className={input} placeholder="e.g. Ask Carlie for help" value={todo.title} onChange={(e) => setTodo({ ...todo, title: e.target.value })} autoFocus />
+              <input type="date" aria-label="Due (optional)" className="w-36 shrink-0 rounded-lg border border-stone-300 bg-white px-2" value={todo.due} onChange={(e) => setTodo({ ...todo, due: e.target.value })} />
+            </div>
+            <p className="mt-1 text-xs text-stone-500">Added when you save. More to-dos can go on the slot’s To do list.</p>
+          </Field>
+        )}
+        {open.more && (
+          <div className="space-y-4 rounded-xl border border-stone-200 bg-white p-3">
+            {stage === 'idea' && <Field label="Maybe for" group><MaybeFor value={maybe} onChange={setMaybe} /></Field>}
+            {stage === 'idea' && <Field label="Quantity"><input className={input} type="number" min="1" value={f.quantity} onChange={set('quantity')} /></Field>}
+            {!unassigned && (
+              <Field group label={slotIds.length > 1 ? `For ${slotIds.length} slots (shared)` : 'For'}>
+                <SlotPicker slots={slots} value={slotIds} onChange={setSlotIds} allowEmpty={stage === 'idea'} />
+                {!isNew && stage === 'idea' && (
+                  <button type="button" className="mt-2 text-sm text-stone-500 underline" onClick={() => setSlotIds([])}>
+                    Not sure yet: send back to the Ideas inbox
+                  </button>
+                )}
+              </Field>
+            )}
+            {!isNew && !readOnly && <button type="button" className="text-sm text-berry-600 underline" onClick={remove}>Delete this gift</button>}
           </div>
+        )}
+
+        {!readOnly && (
+          <div className="flex flex-wrap gap-2">
+            {!open.link && <button type="button" className={extraChip} onClick={() => setOpen({ ...open, link: true })}>＋ Link</button>}
+            {!open.photo && <button type="button" className={extraChip} onClick={() => setOpen({ ...open, photo: true })}>＋ Photo</button>}
+            {!open.notes && <button type="button" className={extraChip} onClick={() => setOpen({ ...open, notes: true })}>＋ Notes</button>}
+            {!open.todo && !unassigned && <button type="button" className={extraChip} onClick={() => setOpen({ ...open, todo: true })}>＋ To-do</button>}
+            {!open.more && <button type="button" className={extraChip} onClick={() => setOpen({ ...open, more: true })}>＋ More</button>}
+          </div>
+        )}
+        {photo && <p className="text-xs text-amber-700">New photo picked. It’s kept when you save.</p>}
+        {err && <p className="text-sm text-berry-600">{err}</p>}
+
+        {!readOnly && (
+          <button className={`${primary} w-full`} onClick={save}>
+            {changed ? `Save as ${SHORT[stage]}` : 'Save'}
+          </button>
         )}
       </fieldset>
     </Sheet>
@@ -233,27 +271,14 @@ function Field({ label, children, group }: { label: string; children: ReactNode;
   return <Tag className="block"><span className="mb-1 block text-sm font-medium text-stone-600">{label}</span>{children}</Tag>
 }
 
-function Panel({ title, children }: { title: string; children: ReactNode }) {
-  return <div className="space-y-3 rounded-xl border-2 border-pine-600 bg-white p-4"><h3 className="font-semibold">{title}</h3>{children}</div>
-}
-
 function PriceQty({ f, set }: { f: { price: string; quantity: string }; set: (k: 'price' | 'quantity') => (e: { target: { value: string } }) => void }) {
   return (
     <div className="grid grid-cols-2 gap-2">
-      <Field label="Price, total (optional)">
+      <Field label="Price, total">
         <input className={input} type="number" inputMode="decimal" min="0" step="0.01" value={f.price} onChange={set('price')} placeholder="$" />
       </Field>
       <Field label="Quantity"><input className={input} type="number" inputMode="numeric" min="1" value={f.quantity} onChange={set('quantity')} /></Field>
     </div>
-  )
-}
-
-function StatusOverride({ status, onPick }: { status: ItemStatus; onPick: (s: ItemStatus) => void }) {
-  return (
-    <select aria-label="Change status" value={status} onChange={(e) => onPick(e.target.value as ItemStatus)}
-      className="rounded-lg border border-stone-300 bg-white px-2 py-1 text-sm text-stone-600">
-      {(Object.keys(ITEM_STATUS) as ItemStatus[]).map((s) => <option key={s} value={s}>Set to {ITEM_STATUS[s].label}</option>)}
-    </select>
   )
 }
 
