@@ -87,21 +87,21 @@ function StageMenu({ slot, items, current, onDone }: { slot: Slot; items: Item[]
 
   async function pick(st: SlotStatus) {
     if (st === current) return onDone()
-    if (st === 'done' && !allWrapped &&
-      !confirm(chosen.length ? 'Not everything is wrapped yet. Mark this slot done anyway?' : 'Nothing is chosen yet. Mark this slot done anyway?')) return
+    if (st === 'done' && !chosen.length && !confirm('Nothing is chosen yet. Mark this slot done anyway?')) return
     const notInHand = chosen.filter((i) => !['bought', 'arrived', 'wrapped'].includes(i.status))
-    if (st === 'wrapped' && !allWrapped && !confirm(
-      `Mark ${chosen.length === 1 ? 'this gift' : `all ${chosen.length} chosen gifts`} wrapped?` +
+    const gifts = chosen.length === 1 ? 'this gift' : `all ${chosen.length} chosen gifts`
+    if ((st === 'wrapped' || st === 'done') && chosen.length && !allWrapped && !confirm(
+      (st === 'done' ? `Mark done and wrap ${gifts}?` : `Mark ${gifts} wrapped?`) +
       (notInHand.length ? `
 
 Not bought yet: ${notInHand.map((i) => i.title).join(', ')}` : ''))) return
     setBusy(true)
     try {
-      if (st === 'wrapped') {
-        // Wrap every chosen gift (ideas stay ideas); if it was marked Done, take that off.
-        if (slot.done) await setSlotDone(slot.id, false)
+      // Wrapped and Done both wrap every chosen gift (ideas stay ideas).
+      if (st === 'wrapped' || st === 'done')
         await Promise.all(chosen.filter((i) => i.status !== 'wrapped').map((i) => setItemStatus(i.id, 'wrapped')))
-      } else if (st === 'done') await setSlotDone(slot.id, true)                  // also marks it Ready
+      if (st === 'wrapped') { if (slot.done) await setSlotDone(slot.id, false) }  // was Done: take that off
+      else if (st === 'done') await setSlotDone(slot.id, true)                     // also marks it Ready
       else if (st === 'ready') { if (slot.done) await setSlotDone(slot.id, false); else await setSlotReady(slot.id, true) }
       else { if (slot.done) await setSlotDone(slot.id, false); if (slot.ready) await setSlotReady(slot.id, false) }
       await reload(); onDone()
@@ -119,7 +119,7 @@ Not bought yet: ${notInHand.map((i) => i.title).join(', ')}` : ''))) return
           </button>
         ))}
       </div>
-      <p className="mt-1.5 text-[11px] text-stone-400">Wrapped wraps every chosen gift. Empty, Brainstorming and In progress follow the gifts inside.</p>
+      <p className="mt-1.5 text-[11px] text-stone-400">Wrapped and Done wrap every chosen gift. Empty, Brainstorming and In progress follow the gifts inside.</p>
     </div>
   )
 }
