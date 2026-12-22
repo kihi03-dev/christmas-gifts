@@ -1,5 +1,5 @@
 import { useState, type SyntheticEvent } from 'react'
-import { setSlotDone, setSlotReady } from '../lib/mutations'
+import { setItemStatus, setSlotDone, setSlotReady } from '../lib/mutations'
 import { useSeason } from '../lib/season'
 import { ITEM_STATUS, SLOT_STATUS, slotStatus, type SlotStatus } from '../lib/status'
 import type { Item, Reference, Slot } from '../lib/types'
@@ -83,15 +83,25 @@ function StageMenu({ slot, items, current, onDone }: { slot: Slot; items: Item[]
   const allWrapped = chosen.length > 0 && chosen.every((i) => i.status === 'wrapped')
 
   const can = (st: SlotStatus) =>
-    st === 'done' || st === auto || (st === 'ready' && auto !== 'wrapped')
+    st === 'done' || st === auto || (st === 'ready' && auto !== 'wrapped') || (st === 'wrapped' && chosen.length > 0)
 
   async function pick(st: SlotStatus) {
     if (st === current) return onDone()
     if (st === 'done' && !allWrapped &&
       !confirm(chosen.length ? 'Not everything is wrapped yet. Mark this slot done anyway?' : 'Nothing is chosen yet. Mark this slot done anyway?')) return
+    const notInHand = chosen.filter((i) => !['bought', 'arrived', 'wrapped'].includes(i.status))
+    if (st === 'wrapped' && !allWrapped && !confirm(
+      `Mark ${chosen.length === 1 ? 'this gift' : `all ${chosen.length} chosen gifts`} wrapped?` +
+      (notInHand.length ? `
+
+Not bought yet: ${notInHand.map((i) => i.title).join(', ')}` : ''))) return
     setBusy(true)
     try {
-      if (st === 'done') await setSlotDone(slot.id, true)                  // also marks it Ready
+      if (st === 'wrapped') {
+        // Wrap every chosen gift (ideas stay ideas); if it was marked Done, take that off.
+        if (slot.done) await setSlotDone(slot.id, false)
+        await Promise.all(chosen.filter((i) => i.status !== 'wrapped').map((i) => setItemStatus(i.id, 'wrapped')))
+      } else if (st === 'done') await setSlotDone(slot.id, true)                  // also marks it Ready
       else if (st === 'ready') { if (slot.done) await setSlotDone(slot.id, false); else await setSlotReady(slot.id, true) }
       else { if (slot.done) await setSlotDone(slot.id, false); if (slot.ready) await setSlotReady(slot.id, false) }
       await reload(); onDone()
@@ -109,7 +119,7 @@ function StageMenu({ slot, items, current, onDone }: { slot: Slot; items: Item[]
           </button>
         ))}
       </div>
-      <p className="mt-1.5 text-[11px] text-stone-400">Empty, Brainstorming, In progress and Wrapped follow the gifts inside.</p>
+      <p className="mt-1.5 text-[11px] text-stone-400">Wrapped wraps every chosen gift. Empty, Brainstorming and In progress follow the gifts inside.</p>
     </div>
   )
 }
